@@ -48,6 +48,7 @@ import { cardilonCost } from '../src/game/CardilonRules.js';
 import { CardilonLook } from '../src/fx/CardilonLook.js';
 import { OpushkaDrawing } from './opushka-drawing.js';
 import { OpushkaFlourish } from './opushka-flourish.js';
+import { OpushkaWaterball } from './opushka-waterball.js';
 import { FLOURISH } from '../src/game/Flourish.js';
 import { spellPhrase, afterCast, lateInSpeech, bodyNoise, soundTrust, ownVoiceEcho, TRUSTED_FAR } from '../src/audio/SpellPhrase.js';
 
@@ -89,6 +90,7 @@ export const SPELLS = {
     Lock: { ru: 'Lock', kind: 'utility' },
     Featherfall: { ru:'Featherfall', kind:'utility' },
     WaterWalk: { ru:'Aquambula', kind:'utility' },
+    Waterball: { ru:'Waterbollow', kind:'waterball' },
     Up: { ru: 'Up', kind: 'utility' },
     Stand: { ru: 'Stand', kind: 'utility' },
     Stop: { ru: 'Stop', kind: 'utility' },
@@ -136,6 +138,9 @@ export class OpushkaSpells {
     init() {
         const { scene, U } = this.api;
         this.cardilonLook=new CardilonLook({scene});
+        this.waterball=new OpushkaWaterball({scene,waterAt:this.api.waterAt,grip:side=>this.waterGrip(side),
+            trace:(a,b,r)=>this._worldHit(a,b,r,true),splash:(p,r,frozen)=>this.waterballSplash(p,r,frozen),
+            impact:(drop,from)=>this.waterballImpact(drop,from),net:this.api.net,remotes:this.api.remotes});
         if(this.api.flourishFloor)this.flourish=new OpushkaFlourish(scene,this.api.flourishFloor);
         this.drawing=new OpushkaDrawing(scene,()=>{
             if(this.me.dead||this.me.wandOut||this.api.wandHeld?.()===false)return null;
@@ -220,12 +225,12 @@ export class OpushkaSpells {
                 far: meta.refChecked ? Math.min(meta.far || 0, TRUSTED_FAR) : meta.far, running, lips: undefined, snr: meta.snr, combat: false, handAimed: true, known: true, holding: false, hope: false }) : null);
         if (why) { spellLog(`«${command}» отсеяно: ${why}`); return; }
         if (spoken in ALIAS) spoken = ALIAS[spoken];
-        if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
+        if (!SPELLS[spoken]&&!(spoken==='Maxima'&&this.waterball?.state)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
-        this.cast(spoken);
+        this.cast(spoken,spoken==='Waterball'&&/max|макс/i.test(command));
     }
 
     /** Where the wand's tip is and where it points. */
@@ -303,12 +308,14 @@ export class OpushkaSpells {
     }
 
     /** I cast (voice or key). */
-    cast(name) {
+    cast(name,boost=false) {
         const S = SPELLS[name];
-        if (!S || S.kind==='hit' || this.me.dead || this.me.stun > 0 && name!=='Stand' || this.me.frozen > 0) {
+        const water=name==='Waterball'||this.waterball?.state&&(name==='Maxima'||name==='Ice');
+        if ((!S&&!water) || S?.kind==='hit' || this.me.dead || this.me.stun > 0 && name!=='Stand' || this.me.frozen > 0) {
             if (S && !this.me.dead) this.api.hud(this.me.frozen > 0 ? '❄️ Во льду не поколдуешь' : '💫 Вы оглушены');
             return;
         }
+        if(water){this.castWaterball(name,boost);return;}
         if ((this.me.wandOut || this.api.wandHeld?.() === false) && S.kind !== 'shield' && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
         if (this.api.knows?.(name) === false) { this.api.hud('Сначала изучите это заклинание со свитка'); return; }
         const canonical = name === 'SapiraDuel' ? 'Sapira' : name === 'LevitateDuel' ? 'Levitation' : name;
@@ -717,6 +724,7 @@ export class OpushkaSpells {
         if(name==='Stop'){
             this.featherfall=false;
             this.waterWalk=null;
+            this.waterball?.drop();
             this.releaseLift();
             this.drawing?.stop();
             if(this.douseSprays.delete(this._myId()))this.api.net()?.send({t:'opvacuum-stop'},true);
@@ -739,6 +747,66 @@ export class OpushkaSpells {
         if(!this.flourish?.start(point))return false;
         this.api.net()?.send({t:'opflourish',p:point.toArray().map(r3)},true);
         return true;
+    }
+
+    castWaterball(name,boost) {
+        const cost=SPELL_COST[name];
+        if(!this.noHarm&&this.mana<cost){this.api.hud('Не хватает маны');return;}
+        const ball=this.waterball;
+        const worked=name==='Waterball'?ball.start():name==='Maxima'?ball.grow():ball.drop(true);
+        if(!worked){
+            this.api.hud(name==='Waterball'?(ball.state?'Водный шар уже поднят':'Поднесите руку ближе к воде и скажите Waterbollow'):'Водный шар уже максимального размера');
+            return;
+        }
+        if(name==='Waterball'&&boost)ball.grow();
+        if(!this.noHarm)this.mana-=cost;
+        if(name==='Waterball')this._succeeded(name);
+        this.sound(name==='Ice'?'ice':'splash',ball.state?.pos||this.api.player().pos,.42);
+        this.api.hud(name==='Ice'?'Вода замёрзла':name==='Maxima'?'Водный шар растёт':'Waterbollow · удерживайте руку');
+    }
+
+    waterGrip(side) {
+        if(this.me.dead)return null;
+        const rig=this.api.rig(),P=this.api.player();
+        if(this.api.armsLive()){
+            const arm=rig?.arms?.dirs?.[side],fingers=rig?.fingers?.[side],palm=fingers?.hb?.palm;
+            if(!arm?.ok||!palm)return null;
+            const p=palm.getWorldPosition(new V3());
+            const d=new V3().copy(arm.hand?arm.h:arm.f).applyAxisAngle(new V3(0,1,0),P.faceYaw).normalize();
+            const open=arm.hand&&fingers.cur&&[0,3,6,9].every(i=>fingers.cur[i]<.53);
+            return {p,d,open,relative:p.clone().sub(P.pos).applyAxisAngle(new V3(0,1,0),-P.faceYaw)};
+        }
+        if(side!==(this.api.wandHand?.()||'R'))return null;
+        const {o:p,d}=this.aim(false);
+        return {p,d};
+    }
+
+    waterballImpact(drop,from) {
+        const me=this._myId(),guest=this.api.net()?.isClient;
+        const direction=drop.vel.clone().setY(0).normalize();
+        const hp=drop.frozen?Math.round(3+drop.radius/.60*3):0;
+        const push=drop.frozen?drop.radius>.72?7.2:3.6:2.4;
+        for(const target of this._targets()){
+            if(target.kind==='friend'||target.kind==='me'&&drop.by===me||target.id===drop.by||guest&&target.kind!=='me')continue;
+            const key=target.id??target.pg??target.kind;
+            if(drop.hit.has(key)||segSphere(from,drop.pos,target.c,drop.radius+target.r)===null||this._shieldHit(from,target.c,drop.by))continue;
+            drop.hit.add(key);
+            if(target.kind==='resident')this.api.village().hit(target.npc,hp,direction,drop.by,{push,up:.8});
+            else if(target.kind==='me')this.hurtMe('SwordStrike',direction,drop.by,{hp,push,up:.8});
+            else if(target.pg){
+                target.pg.vel.addScaledVector(direction,push);
+                if(drop.frozen)this._pigHit(target.i,'Jolt',direction,Math.min(1,hp/6));
+            }
+        }
+    }
+
+    waterballSplash(point,radius,frozen) {
+        if(!frozen&&point.y<=radius+.12&&this.api.waterAt(point.x,point.z))this.waterBurst(point,Math.max(.32,radius),.55);
+        else for(let i=0;i<16;i++){
+            this.smoke.spawn(point,new V3(rnd(-1.9,1.9),rnd(.1,1.4),rnd(-1.9,1.9)),frozen?0xdfedff:0xa3dbe2,
+                rnd(.04,.10),rnd(.25,.52),{grav:8,alpha:.58});
+        }
+        this.sound(frozen?'ice':'splash',point,.55);
     }
 
     _cardilon() {
@@ -881,7 +949,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || ['gather','hit','utility','light'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         this._spawn(m.n,o,d,m.from,m.id,false,Number.isFinite(m.reach)?clamp(m.reach,0,DUEL_RANGE.MAX*.52):undefined);
@@ -1044,6 +1112,7 @@ export class OpushkaSpells {
         this._followStep(dt);
         this.drawing?.update(dt);
         this.flourish?.update(dt);
+        this.waterball?.update(dt);
         if(this.fireWindRings.length)this.stepFireWindRings(dt);
         if(this.douseSprays.size)this.stepDouseSprays(dt);
         this.cardilonLook?.update(dt);

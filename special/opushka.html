@@ -1582,8 +1582,8 @@ function updatePlayer(dt){
     else if(caves.canStand(oldX,p.y,p.z,head)){p.x=oldX;player.vel.x=0;}
     else{p.x=oldX;p.z=oldZ;player.vel.x=player.vel.z=0;}
   }
-  if(village){
-    const blocked=(x,z)=>village.solidAt(x,p.y,z)||village.bodyBlocked(oldX,oldZ,x,p.y,z,head);
+  if(village||spells.waterball?.drops.length){
+    const blocked=(x,z)=>village?.solidAt(x,p.y,z)||village?.bodyBlocked(oldX,oldZ,x,p.y,z,head)||spells.waterball?.iceBlocks(oldX,oldZ,x,p.y,z);
     if(blocked(p.x,p.z)){
       if(!blocked(p.x,oldZ)){p.z=oldZ;player.vel.z=0;}
       else if(!blocked(oldX,p.z)){p.x=oldX;player.vel.x=0;}
@@ -1592,7 +1592,8 @@ function updatePlayer(dt){
   }
   const outdoors=groundH(p.x,p.z);
   const terrainFloor=caves?.floor(p.x,p.z,p.y)??outdoors;
-  const solidGround=village?.floor(p.x,p.y,p.z,terrainFloor)??terrainFloor;
+  const terrainOrIce=spells.waterball?.iceFloor(p.x,p.z,p.y,terrainFloor)??terrainFloor;
+  const solidGround=village?.floor(p.x,p.y,p.z,terrainOrIce)??terrainOrIce;
   spells.stepWaterWalk(dt,player);
   const wets=waterAt(p.x,p.z);
   const surface=spells.waterWalk&&wets&&(!caves?.tile(p.x,p.z)||caves.canStand(p.x,0,p.z,head)) ?

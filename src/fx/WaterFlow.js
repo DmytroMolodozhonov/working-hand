@@ -276,9 +276,7 @@ export class WaterFlow {
         if (!this.ni) return;
         // (only the part written this frame goes to the GPU)
         for (const [attr, count] of [[this.aPos, this.nv * 3], [this.aNor, this.nv * 3], [this.aFlow, this.nv * 4], [this.aIdx, this.ni]]) {
-            attr.updateRange.offset = 0;
-            attr.updateRange.count = count;
-            attr.needsUpdate = true;
+            uploadPrefix(attr, count);
         }
     }
 
@@ -287,6 +285,17 @@ export class WaterFlow {
         this.geo.dispose();
         this.mat.dispose();
     }
+}
+
+function uploadPrefix(attribute, count) {
+    if (attribute.addUpdateRange) {
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0, count);
+    } else {
+        attribute.updateRange.offset = 0;
+        attribute.updateRange.count = count;
+    }
+    attribute.needsUpdate = true;
 }
 
 /**
@@ -420,7 +429,7 @@ export class WaterSpray {
         }
         this.geo.setDrawRange(0, this.n);
         this.points.visible = this.n > 0;
-        if (this.n) for (const [a, k] of [[this.aP, 3], [this.aS, 1], [this.aA, 1], [this.aK, 1]]) { a.updateRange.offset = 0; a.updateRange.count = this.n * k; a.needsUpdate = true; }
+        if (this.n) for (const [a, k] of [[this.aP, 3], [this.aS, 1], [this.aA, 1], [this.aK, 1]]) uploadPrefix(a, this.n * k);
     }
 
     _kill(i) {

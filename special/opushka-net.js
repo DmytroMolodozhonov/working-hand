@@ -109,7 +109,7 @@ export class OpushkaNet {
             this._others.push(R.P.pos);
             if (!R.rig) continue;
             const T = R.target, P = R.P, k = 1 - Math.exp(-dt * 12), stale = now - R.last > 3000;
-            if(stale)R.followLight=null;
+            if(stale){R.followLight=null;R.waterBall=null;}
             if (!stale) { // (toward his newest place, carried on by his speed for the time it took to come)
                 const lead = Math.min(0.15, (now - R.last) / 1000);
                 P.pos.x += (T.x + T.vx * lead - P.pos.x) * k; P.pos.z += (T.z + T.vz * lead - P.pos.z) * k; P.pos.y += (T.y - P.pos.y) * k;
@@ -163,7 +163,7 @@ export class OpushkaNet {
         const fl = (P.grounded ? 1 : 0) | (P.crouch ? 2 : 0) | (P.airStyle === 'leap' ? 4 : 0) | (P.view === 'third' ? 8 : 0);
         const look = this.api.look?.();
         const appearance = look ? [look.skin, look.hairColor, look.topColor, look.hair, look.face] : undefined;
-        return { t: 'p', appearance, s: [r2(P.pos.x), r2(P.pos.y), r2(P.pos.z), r3(P.faceYaw), r3(P.yaw), r3(P.pitch), r2(P.vel.x), r2(P.vel.z), r2(P.vy), fl, r2(P.landT || 0), this.spells?.stateBits() || 0], a: [arm('L'), arm('R')], c: curl, limp:limpPose(rig,P.pos), lf:this.spells?.followPose() };
+        return { t: 'p', appearance, s: [r2(P.pos.x), r2(P.pos.y), r2(P.pos.z), r3(P.faceYaw), r3(P.yaw), r3(P.pitch), r2(P.vel.x), r2(P.vel.z), r2(P.vy), fl, r2(P.landT || 0), this.spells?.stateBits() || 0], a: [arm('L'), arm('R')], c: curl, limp:limpPose(rig,P.pos), lf:this.spells?.followPose(), wb:this.spells?.waterball?.pose() };
     }
 
     _pigs() {
@@ -195,6 +195,16 @@ export class OpushkaNet {
         }
         if (m.t === 'cast' && m.from !== net.localId) { this.spells?.netCast(m); return; }
         if(m.t==='opvacuum-stop'&&m.from){this.spells?.douseSprays.delete(m.from);return;}
+        if(m.t==='opwater-drop'&&m.from&&m.from!==net.localId){
+            const remote=this.remotes.get(m.from);
+            if(!remote?.target||![m.p,m.v].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite))||!(m.r>=.05&&m.r<=1.6))return;
+            const pos=new this.api.THREE.Vector3(...m.p),vel=new this.api.THREE.Vector3(...m.v);
+            if(pos.distanceToSquared(remote.P.pos)<8**2&&vel.lengthSq()<=14**2){
+                remote.waterBall=null;
+                this.spells?.waterball?.addDrop(pos,vel,m.r,!!m.ice,m.from);
+            }
+            return;
+        }
         if(m.t==='opdraw'&&m.from&&m.from!==net.localId){
             const remote=this.remotes.get(m.from);
             this.spells?.drawing?.receive(m.from,m.color,m.points,remote?.target?remote.P.pos:null);
@@ -240,6 +250,12 @@ export class OpushkaNet {
         T.vyWas = T.vy;
         T.x = s[0]; T.y = s[1]; T.z = s[2]; T.fy = s[3]; T.yaw = s[4]; T.pitch = s[5]; T.vx = s[6]; T.vz = s[7]; T.vy = s[8];
         R.st = s[11] | 0; R.dead = !!(R.st & 8);
+        const wb=m.wb;
+        if(!R.dead&&Array.isArray(wb)&&wb.length===4&&wb.every(Number.isFinite)&&wb[3]>=.05&&wb[3]<=1.6&&Math.hypot(wb[0]-s[0],wb[1]-s[1],wb[2]-s[2])<8){
+            R.waterBall??={pos:new this.api.THREE.Vector3(),radius:0};
+            R.waterBall.pos.fromArray(wb);
+            R.waterBall.radius=wb[3];
+        }else R.waterBall=null;
         const lf=m.lf;
         if(!R.dead&&Array.isArray(lf)&&lf.length===3&&lf.every(Number.isFinite)&&Math.hypot(lf[0]-s[0],lf[1]-s[1],lf[2]-s[2])<35){
             R.followLight??=new this.api.THREE.Vector3();
