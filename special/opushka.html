@@ -2462,7 +2462,7 @@ function makeTown(site,starter){
   const origin=new V3(site.x,0,site.z);
   const town=new OpushkaVillage({scene,ground:groundH,foundationGround:(x,z)=>groundH(x,z,originalHeights),player:()=>player,
     spawn:starter?spawnPoint.clone().setY(groundH(spawnPoint.x,spawnPoint.z,originalHeights)):new V3(site.x,groundH(site.x,site.z+14),site.z+14),avatar:buildAvatar,
-    talk:()=>village,animate:animateAvatar,camera:()=>camera,notify:gameNotify,sound:(cue,pos)=>spells.sound(cue==='door'?'creak':cue,pos,.55),audio:()=>audio.ctx,body:(id)=>spells._bodyOf(id),cast:(person,target,name)=>spells.castResident(person,target,name),
+    dust:(...args)=>spells.masonryDust(...args),talk:()=>village,animate:animateAvatar,camera:()=>camera,notify:gameNotify,sound:(cue,pos)=>spells.sound(cue==='door'?'creak':cue,pos,.55),audio:()=>audio.ctx,body:(id)=>spells._bodyOf(id),cast:(person,target,name)=>spells.castResident(person,target,name),
     strike:(knight,target,dir,hp,push)=>{
       if(target===spells._myId()||target==='me'){
         const shield=spells.shields.some(s=>s.by===spells._myId()&&(s.sphere||knight.pos.clone().sub(s.pos).dot(s.dir)>0));

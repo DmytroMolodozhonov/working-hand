@@ -1153,6 +1153,14 @@ export class OpushkaSpells {
             Sm.spawn(_w.set(p.x + Math.cos(a) * r, p.y + rnd(0.2, 1.2), p.z + Math.sin(a) * r), _v.set(Math.cos(a) * rnd(1, 4), rnd(0.3, 1.6), Math.sin(a) * rnd(1, 4)), Math.random() < 0.5 ? 0x6e5a44 : 0x857058, rnd(0.8, 1.6) * (maxi ? 1.5 : 1), rnd(5, maxi ? 12 : 8), { drag: 0.7, grav: -0.05, alpha: 0.55, grow: 0.5, delay: rnd(0.05, 0.6) }); }
     }
 
+    masonryDust(point,radius,collapse) {
+        for(let i=0;i<Math.ceil(radius*18);i++){
+            const offset=new V3(rnd(-1,1),rnd(-1,1),rnd(-1,1)).multiplyScalar(radius*.4);
+            this.smoke.spawn(point.clone().add(offset),new V3(rnd(-.7,.7),collapse?rnd(-1,-.2):rnd(.1,.8),rnd(-.7,.7)),
+                i%3?0xa59b83:0xc3b89f,rnd(.15,.34)*radius,rnd(.8,1.7),{alpha:.55,grow:.6,drag:1.4});
+        }
+    }
+
     _rime(p, r) {
         const U = this.api.U, i = this._blastI++ % MAX_BLASTS;
         U.uBlast.value[i].set(p.x, p.z, r, U.uTime.value);
@@ -1380,6 +1388,14 @@ export class OpushkaSpells {
             shield: whoosh(0.9, 400, 1400, 330),
             freeze: mk(1.2, (d, n) => { for (let i = 0; i < n; i++) { const t = i / sr; d[i] = (Math.random() < 0.02 * Math.exp(-t * 2) ? noise() : 0) * 1 + noise() * 0.08 * Math.exp(-t * 3); } lp(d, 0.6); }),
             crack: mk(1.1, (d, n) => { for (let i = 0; i < n; i++) { const t = i / sr; d[i] = (Math.random() < 0.06 * Math.exp(-t * 3) ? noise() : 0) * (t < 0.05 ? 1.5 : 0.7) + Math.sin(2 * Math.PI * (180 + 40 * Math.sin(t * 30)) * t) * 0.25 * Math.exp(-t * 4) * (t > 0.08 ? 1 : 0); } }),
+            stoneHit: mk(.55,(samples,n)=>{
+                let grain=0;
+                for(let i=0;i<n;i++){
+                    const t=i/n;
+                    grain=(grain+.24*noise())/1.15;
+                    samples[i]=(grain*.52+Math.sin(t*94)*.38)*Math.exp(-t*16);
+                }
+            }),
             thud: mk(1.6, (d, n) => { let y = 0; for (let i = 0; i < n; i++) { const t = i / sr; y += (noise() - y) * 0.03; d[i] = (y * 3 + Math.sin(2 * Math.PI * (55 - 20 * t) * t) * 1.2) * Math.exp(-t * 3.5) + (Math.random() < 0.01 * Math.exp(-t * 2) ? noise() * 0.4 : 0); } }),
             shatter: mk(0.9, (d, n) => { for (let i = 0; i < n; i++) { const t = i / sr; d[i] = (Math.random() < 0.05 * Math.exp(-t * 4) ? noise() : 0) + Math.sin(2 * Math.PI * 3520 * t) * 0.1 * Math.exp(-t * 7); } }),
         };

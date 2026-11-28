@@ -130,6 +130,7 @@ export class OpushkaVillage {
         this.id=id;
         this.parts = [];
         this.debris = [];
+        this.settling=new Map();
         this.doors = [];
         this.people = [];
         this.stalls = [];
@@ -192,7 +193,7 @@ export class OpushkaVillage {
         const bounds = new THREE.Box3().setFromObject(mesh);
         const masonry = material.startsWith('castle'),turn=yaw+(opts.turn||0);
         const part = { mesh, home, bounds, solid: opts.solid ?? true, roof: !!opts.roof,
-            hp: masonry ? 3.5 : ['stone','lime','ashlar','brick'].includes(material) ? 2.1 : material === 'glass' ? 0.29 : 1.16,
+            hp: masonry ? (material==='castleDressed'?7.1:6.55) + (opts.round?opts.round*.75:0) : ['stone','lime','ashlar','brick'].includes(material) ? 2.1 : material === 'glass' ? 0.29 : 1.16,
             material, broken: false, supports: opts.supports || null, precise:turn||opts.angle||opts.round,
             footprint:opts.round ? {radius:opts.round} : turn ? {hx:sx/2,hz:sz/2,c:Math.cos(turn),s:Math.sin(turn)} : null };
         this.parts.push(part);
@@ -885,6 +886,9 @@ export class OpushkaVillage {
             door.part.mesh.updateMatrixWorld(true);
             door.part.bounds.setFromObject(door.part.mesh);
         }
+        for(const part of this.parts){
+            if(!part.broken&&part.home.style==='castle'&&this.unsupported(part))this.queueCollapse(part,part.mesh.position);
+        }
         const sold=new Set(state.sales||[]);
         for(const stall of this.stalls)for(const offer of stall.goods||[])if(sold.has(offer.uid)||stall.counter.broken){
             offer.sold=true;this.inventory.removeLoose(offer.uid);
@@ -989,15 +993,21 @@ export class OpushkaVillage {
             if (part.broken) continue;
             const distance = part.bounds.distanceToPoint(point);
             if (distance >= radius) continue;
-            part.hp -= force * (1 - distance / radius);
+            const masonry=part.material.startsWith('castle');
+            const reach=masonry?radius*.58:radius;
+            if(distance>=reach)continue;
+            const share=1-distance/reach;
+            part.hp -= force*(masonry?share*share:share);
             if (part.hp <= 0) this.breakPiece(part, point);
             alarm.add(part.home.id);
         }
         for(const id of alarm)for (const part of this.byHome.get(id)||[]) {
             if (part.broken) continue;
             if (part.supports) {
-                const needed=part.supports.length>=3?2:1;
-                if(part.supports.filter(s=>!s.broken).length<needed)this.breakPiece(part,point,true);
+                if(this.unsupported(part)){
+                    if(part.home.style==='castle')this.queueCollapse(part,point);
+                    else this.breakPiece(part,point,true);
+                }
                 continue;
             }
             if (!part.roof || part.home.style==='castle') continue;
@@ -1012,6 +1022,66 @@ export class OpushkaVillage {
         return alarm;
     }
 
+    unsupported(part) {
+        const supports=part.supports;
+        if(!supports)return false;
+        const needed=supports.length>=3?2:1;
+        return supports.filter(s=>!s.broken).length<needed && (part.braces?.filter(s=>!s.broken).length||0)<2;
+    }
+
+    queueCollapse(part,point) {
+        if(!this.settling.has(part))this.settling.set(part,{point:point.clone(),delay:.10+this.rand()*.28});
+    }
+
+    stepCollapse(dt) {
+        if(!this.settling.size)return;
+        const affected=new Map();
+        for(const [part,failure] of this.settling){
+            if((failure.delay-=dt)>0)continue;
+            this.settling.delete(part);
+            if(part.broken||!this.unsupported(part))continue;
+            this.breakPiece(part,failure.point,true);
+            affected.set(part.home.id,failure.point);
+        }
+        for(const [id,point] of affected)for(const part of this.byHome.get(id)||[]){
+            if(!part.broken&&this.unsupported(part))this.queueCollapse(part,point);
+        }
+        for(const batch of this.dirtyBatches)this.rebuildBatch(batch);
+        this.dirtyBatches.clear();
+    }
+
+    scatterMasonry(part, point, unsupported) {
+        const original=part.mesh;
+        original.updateMatrix();
+        const geometry=original.geometry;
+        if(!geometry.boundingBox)geometry.computeBoundingBox();
+        const size=geometry.boundingBox.getSize(new V3()),center=geometry.boundingBox.getCenter(new V3());
+        const count=Math.min(24,Math.max(3,Math.ceil(size.x*size.y*size.z*7)));
+        const available=Math.max(0,155-this.debris.length);
+        for(let i=0;i<Math.min(count,available);i++){
+            const rand=()=>this.rand()-.5;
+            const local=new V3(rand()*size.x,rand()*size.y,rand()*size.z);
+            if(part.footprint?.radius&&Math.hypot(local.x,local.z)>part.footprint.radius*.94)continue;
+            const length=.16+this.rand()*.41, height=.15+this.rand()*.30, depth=.15+this.rand()*.34;
+            const chunk=new THREE.Mesh(new THREE.DodecahedronGeometry(.5,0),original.material);
+            chunk.position.copy(local.add(center).applyMatrix4(original.matrix));
+            chunk.scale.set(Math.min(length,size.x),Math.min(height,size.y),Math.min(depth,size.z));
+            chunk.rotation.set(rand(),rand()*2,rand());
+            chunk.castShadow=chunk.receiveShadow=true;
+            this.api.scene.add(chunk);
+            const mass=2400*chunk.scale.x*chunk.scale.y*chunk.scale.z;
+            const kick=unsupported?.25:Math.min(2.7,32/Math.sqrt(Math.max(20,mass)));
+            const vel=chunk.position.clone().sub(point).normalize().multiplyScalar(kick);
+            vel.y=unsupported?-.28:Math.max(.25,vel.y+.72);
+            const spin=new V3(rand(),rand(),rand()).multiplyScalar(unsupported?.9:2.5);
+            const body=new RigidProp(chunk,{vel,spin,e:.09,mu:.82});
+            this.debris.push({body,time:0,stone:true});
+        }
+        this.api.dust?.(original.position,Math.min(1.65,size.length()*.33),unsupported);
+        original.removeFromParent();
+        original.traverse(child=>child.geometry?.dispose());
+    }
+
     breakPiece(part, point, unsupported = false) {
         part.broken = true;
         if(part.batch){
@@ -1019,6 +1089,10 @@ export class OpushkaVillage {
             part.batchGeometry.dispose();
             part.batchGeometry=null;
             this.api.scene.add(part.mesh);
+        }
+        if(part.material.startsWith('castle')&&part.solid){
+            this.scatterMasonry(part,point,unsupported);
+            return;
         }
         const stall=this.stalls.find(s=>s.counter===part);
         for(const offer of stall?.goods||[]) if(!offer.sold)this.inventory?.removeLoose(offer.uid);
@@ -1174,6 +1248,8 @@ export class OpushkaVillage {
 
     update(dt) {
         const player = this.api.player();
+        this.stepCollapse(dt);
+        this.stoneSound=Math.max(0,(this.stoneSound||0)-dt);
         const speaker = this.api.talk?.()?.speech.currentKey;
         for (const door of this.doors) {
             if (door.part.broken || door.angle===door.goal) continue;
@@ -1295,7 +1371,14 @@ export class OpushkaVillage {
         this.debris = this.debris.filter(part => {
             part.time += dt;
             part.body.step(dt,this.debrisWorld);
-            if (part.time < 9 || !part.body.sleeping && part.time < 15) return true;
+            if(part.stone&&!part.landed&&part.body.touching){
+                part.landed=true;
+                if(!this.stoneSound){
+                    this.stoneSound=.17;
+                    this.api.sound?.('stoneHit',part.body.obj.position);
+                }
+            }
+            if (part.time < (part.stone?24:9) || !part.body.sleeping && part.time < 15) return true;
             const mesh = part.body.obj;
             mesh.removeFromParent();
             mesh.traverse(child=>child.geometry?.dispose());
