@@ -396,6 +396,19 @@ export class OpushkaVillage {
         return !!door&&this.toggleDoor(door,origin);
     }
 
+    impulseDoors(origin,radius) {
+        let moved=false;
+        for(const door of this.doors){
+            if(door.part.broken||door.goal)continue;
+            const latch=door.handle.getWorldPosition(new V3()),distance=latch.distanceTo(origin);
+            if(distance>radius)continue;
+            const wall=this.trace(origin,latch,0);
+            if(wall&&wall.part!==door.part&&wall.p.distanceTo(origin)<distance-.24)continue;
+            if(this.toggleDoor(door,origin))moved=true;
+        }
+        return moved;
+    }
+
     doorSpell(origin,direction,lock) {
         const door=this.findDoor(origin,direction,8.5);
         if(!door)return false;
@@ -1516,6 +1529,11 @@ export class OpushkaSettlements {
     collisionBoxes(x0,x1,z0,z1) { return this.active.flatMap(t=>t.collisionBoxes(x0,x1,z0,z1)); }
     touchDoor(p) { return this.active.some(t=>t.touchDoor(p)); }
     windDoor(p,d) { return this.active.some(t=>t.windDoor(p,d)); }
+    impulseDoors(p,r) {
+        let moved=false;
+        for(const town of this.active)if(town.impulseDoors(p,r))moved=true;
+        return moved;
+    }
     doorSpell(p,d,lock) { return this.active.some(t=>t.doorSpell(p,d,lock)); }
     pay(item,p) { return this.active.some(t=>t.pay(item,p)); }
     bodyBlocked(fromX,fromZ,x,y,z,height) {

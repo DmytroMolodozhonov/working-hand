@@ -36,6 +36,8 @@ import { CLASH, DUEL, clashPush } from '../src/game/Duel.js';
 import { segmentToSegment } from '../src/game/SegmentContact.js';
 import { aimOffset, steadyDir, applyAimOffset } from '../src/game/AimHold.js';
 import { isWindRing, windRingPush } from '../src/game/WindRing.js';
+import { IMPULSE, impulsePush } from '../src/game/WindImpulse.js';
+import { pointsUp, pointsAtSelf } from '../src/game/WandAim.js';
 import { WALK, lowManaWarn } from '../src/game/WaterWalk.js';
 import { FEATHER, featherSpeed } from '../src/game/Featherfall.js';
 import { LEVITATE } from '../src/game/Levitation.js';
@@ -66,6 +68,7 @@ export const SPELLS = {
     SapiraDuel: { ru: 'Сапира', kind: 'bolt', speed: 12, color: 0xa77af6, core: 0xecdbff, size: 0.047, hp: DAMAGE.Sapira, push: 2.1, life: 2.5 },
     LevitateDuel: { ru: 'Вингардиум Левиоса', kind: 'bolt', speed: 11, color: 0xe7bb69, core: 0xfff4c9, size: 0.041, hp: 0, lift: 3.1, life: 2.5 },
     Wind: { ru: 'Вайнд', kind: 'gust', power: 1 },
+    WindImpulse: { ru: 'Wind Impulse', kind: 'impulse' },
     WindMaxima: { ru: 'Вайнд Максима', kind: 'gust', power: 3 },
     Inferno: { ru: 'Инферно', kind: 'fire' },
     Gather: { ru: 'Gather', kind: 'gather' },
@@ -203,7 +206,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel')) return;
+        if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
         this.cast(spoken);
@@ -295,7 +298,16 @@ export class OpushkaSpells {
         const canonical = name === 'SapiraDuel' ? 'Sapira' : name === 'LevitateDuel' ? 'Levitation' : name;
         const cost = SPELL_COST[canonical] ?? 0;
         if (!this.noHarm && this.mana < cost) { this.api.hud('Не хватает маны'); return; }
-        const { o, d } = this.aim(!S.lift&&!['gather','utility','light'].includes(S.kind));
+        let { o, d } = this.aim(!S.lift&&!['gather','utility','light','impulse'].includes(S.kind));
+        if(S.kind==='impulse'){
+            const chest=this.api.player().pos.clone().add(new V3(0,1.14,0));
+            if(!pointsUp(d)&&!pointsAtSelf(o,d,chest)){
+                this.api.hud('Поднимите палочку вверх или направьте её на себя');
+                return;
+            }
+            o=chest;
+            d=new V3(0,1,0);
+        }
         if(S.lift){
             if(this.levitating){this.releaseLift();return;}
             const target=this.liftTarget(o,d);
@@ -797,6 +809,10 @@ export class OpushkaSpells {
             this.castGust(name,o,d,by,mine);
             return;
         }
+        if(S.kind==='impulse'){
+            this.castImpulse(name,o,d,by,mine);
+            return;
+        }
         const material=S.incendiary?this.fireMat.clone():new THREE.MeshBasicMaterial({color:new THREE.Color(S.core).multiplyScalar(2.2),toneMapped:false});
         if(S.incendiary)material.uniforms.uK.value=.35;
         const core = new THREE.Mesh(S.incendiary?this.fireGeo:this.coreGeo,material);
@@ -817,20 +833,34 @@ export class OpushkaSpells {
         const source=this._bodyOf(caster);
         if(radial&&source)origin=source.clone().add(new V3(0,.65,0));
         this.api.airGust?.(origin,direction,power,radial);
-        let affected=this.api.village?.()?.windDoor(origin,direction);
         const scale=.60, range=(power>1?24:14)*scale;
-        const push=(point)=>{
-            if(this._worldHit(origin,point,0)||this._shieldHit(origin,point,caster))return null;
+        const force=point=>{
             if(!radial)return windPushAt(origin,direction,point,range,13*power*scale,2.5*scale);
             const scaled=point.clone().sub(origin).divideScalar(scale).add(origin);
             return windRingPush(origin,scaled)?.multiplyScalar(scale) || null;
+        };
+        const door=this.api.village?.()?.windDoor(origin,direction);
+        this.applyAirPush(name,origin,caster,mine,force,WIND_BODY_K,1.25,door);
+    }
+
+    castImpulse(name,origin,direction,caster,mine) {
+        const range=IMPULSE[name].r;
+        this.api.airGust?.(origin,direction,1,true,range);
+        const door=this.api.village?.()?.impulseDoors(origin,range);
+        this.applyAirPush(name,origin,caster,mine,point=>impulsePush(name,origin,point),.6,.66,door,IMPULSE.THING_K);
+    }
+
+    applyAirPush(name,origin,caster,mine,forceAt,bodyScale,upScale,affected,thingScale=1) {
+        const push=point=>{
+            const force=forceAt(point);
+            return !force||this._worldHit(origin,point,0)||this._shieldHit(origin,point,caster)?null:force;
         };
         const myId=this._myId(), net=this.api.net();
         for(const target of this._targets()){
             if(target.kind==='friend'||target.kind==='resident'&&target.id===caster||target.kind==='me'&&(mine||caster===myId)||target.kind==='pig'&&net?.isClient)continue;
             const force=push(target.c);
             if(!force)continue;
-            const up=force.y*1.25, speed=force.setY(0).length()*WIND_BODY_K;
+            const up=force.y*upScale, speed=force.setY(0).length()*bodyScale;
             const dir=force.normalize();
             affected=true;
             if(target.kind==='resident')this.api.village().hit(target.npc,0,dir,caster,{push:speed,up,hostile:true});
@@ -841,7 +871,7 @@ export class OpushkaSpells {
                 target.pg.state='ko';
             }
         }
-        if(this.api.blowItems?.(push))affected=true;
+        if(this.api.blowItems?.(point=>push(point)?.multiplyScalar(thingScale)))affected=true;
         this.sound('gust',origin,.55);
         if(mine&&affected)this._succeeded(name);
     }
