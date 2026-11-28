@@ -38,6 +38,7 @@ import { OpushkaAirBubble } from './opushka-air-bubble.js';
 import { OpushkaWave } from './opushka-wave.js';
 import { OpushkaFlySpell } from './opushka-fly-spell.js';
 import { OpushkaStorm } from './opushka-storm.js';
+import { OpushkaLightning } from './opushka-lightning.js';
 import { overgrownPush, overgrownRange } from '../src/game/Overgrown.js';
 import { playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { isDrawdown } from '../src/game/Drawdown.js';
@@ -116,6 +117,7 @@ export const SPELLS = {
     Flight: {ru:'Флайн',kind:'flight'},
     Pause: {ru:'Паузин',kind:'flight'},
     LetItRain: {ru:'Let it rain',kind:'storm'},
+    LightningStrike: {ru:'Lightning Strike',kind:'lightning',hp:DAMAGE.LightningStrike,push:8,toss:3,stun:2},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -208,6 +210,7 @@ export class OpushkaSpells {
         this.waves=new OpushkaWave(this,SPELLS);
         this.flySpell=new OpushkaFlySpell(this);
         this.weather=new OpushkaStorm(this);
+        this.lightning=new OpushkaLightning(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -309,7 +312,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Attack'&&this.whirl?.mine)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -439,6 +442,11 @@ export class OpushkaSpells {
         if(S?.kind==='storm'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
             else this.weather.cast();
+            return;
+        }
+        if(S?.kind==='lightning'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
+            else this.lightning.cast();
             return;
         }
         if(water){this.castWaterball(name,boost);return;}
@@ -1238,7 +1246,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(!SPELLS[name]||['context','wallrise','quake','airBubble','wave','flight','storm'].includes(SPELLS[name].kind))return false;
+        if(!SPELLS[name]||['context','wallrise','quake','airBubble','wave','flight','storm','lightning'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1251,7 +1259,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         if(SPELLS[m.n].kind==='overgrown'&&this.api.net()?.isHost){
@@ -1636,6 +1644,7 @@ export class OpushkaSpells {
         this.airBubble?.update(dt);
         this.waves?.update(dt);
         this.weather?.update(dt);
+        this.lightning?.update(dt);
         if(this.scatterFalls.size)this.updateScatterFalls(dt);
         this.whirl?.update(dt);
         this.fireworks?.update(dt);

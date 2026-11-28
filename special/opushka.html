@@ -178,7 +178,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,
@@ -200,7 +200,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   },
   airGust:(...args)=>airFx.gust(...args),blowItems:push=>inventory?.blowLoose(push),
   fallResident:(state,dir,force)=>tipAvatar(state.rig,state,dir,force),liftFloor:(x,z,y)=>bodyWorld.floor(x,z,y),
-  flourishFloor,breathHud,skyOpen:stormSkyOpen,stormTint,
+  flourishFloor,breathHud,skyOpen:point=>stormCeiling(point)==null,stormCeiling,stormTint,
   invisibleAppearance:()=>[charRoot,charCustom?.wrap,inventory?.held.L?.model,inventory?.held.R?.model],
   knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
@@ -1009,16 +1009,20 @@ function stormTint(k){
   cloudMat.uniforms.uAmb.value.copy(FOG.zen).lerp(FOG.away,.6).multiplyScalar(1-.32*k);
   U.uWindStr.value=T.wind+.22*k;
 }
-function stormSkyOpen(point){
+function stormCeiling(point){
   const {x,y,z}=point,ground=groundH(x,z);
-  if(y<-.03&&waterAt(x,z))return false;
-  for(let probe=y+.15;probe<ground+.12;probe+=.32)if(surfaceDensity(x,probe,z)>.10)return false;
+  if(y<-.03&&waterAt(x,z))return 0;
+  for(let probe=y+.15;probe<ground+.12;probe+=.32)if(surfaceDensity(x,probe,z)>.10)return ground;
+  let ceiling=null;
   for(const town of village?.active||[])for(const part of town.candidates(x,x,z,z)){
     if(part.broken||!part.roof&&!part.solid)continue;
     const {min,max}=part.bounds;
-    if(max.y>y+.27&&x>=min.x&&x<=max.x&&z>=min.z&&z<=max.z&&town.inFootprint(part,x,z,0))return false;
+    if(max.y>y+.27&&x>=min.x&&x<=max.x&&z>=min.z&&z<=max.z&&town.inFootprint(part,x,z,0))
+      ceiling=Math.min(ceiling??Infinity,max.y);
   }
-  return !spells.breakthrough?.boxes(x,x,z,z).some(box=>box.minY>=y+.24);
+  for(const box of spells.breakthrough?.boxes(x,x,z,z)||[])
+    if(box.minY>=y+.24)ceiling=Math.min(ceiling??Infinity,box.maxY);
+  return ceiling;
 }
 function applyTOD(){
   const el=T.el*Math.PI/180,az=T.az*Math.PI/180;sunDir.set(Math.cos(el)*Math.sin(az),Math.sin(el),Math.cos(el)*Math.cos(az)).normalize();
