@@ -45,6 +45,7 @@ import { FOLLOW, followStep, makeGlow } from '../src/game/WandMagic.js';
 import { fromGame, soundingLine } from '../src/audio/GameVoices.js';
 import { cardilonCost } from '../src/game/CardilonRules.js';
 import { CardilonLook } from '../src/fx/CardilonLook.js';
+import { OpushkaDrawing } from './opushka-drawing.js';
 import { spellPhrase, afterCast, lateInSpeech, bodyNoise, soundTrust, ownVoiceEcho, TRUSTED_FAR } from '../src/audio/SpellPhrase.js';
 
 const V3 = THREE.Vector3;
@@ -79,6 +80,7 @@ export const SPELLS = {
     LumosFlashlight: { ru: 'Люмос фонарь', kind: 'light' },
     LumosFollowing: { ru: 'Люмос Следом', kind: 'light' },
     Nox: { ru: 'Нокс', kind: 'light' },
+    Draw: { ru: 'Lightning Writing', kind: 'utility' },
     Accio: { ru: 'Акцио', kind: 'utility' },
     Alohomora: { ru: 'Алохомора', kind: 'utility' },
     Lock: { ru: 'Lock', kind: 'utility' },
@@ -128,6 +130,11 @@ export class OpushkaSpells {
     init() {
         const { scene, U } = this.api;
         this.cardilonLook=new CardilonLook({scene});
+        this.drawing=new OpushkaDrawing(scene,()=>{
+            if(this.me.dead||this.me.wandOut||this.api.wandHeld?.()===false)return null;
+            const hand=this.api.wandHand?.()||'R',wand=this.api.rig()?.fingers?.[hand]?.wand;
+            return wand?.localToWorld(new V3(0,wand.userData.tipY||.62,0))||null;
+        },()=>this.api.net());
         this.campfires=[];
         this.burning=new Map();
         this.groundFire=[];
@@ -208,7 +215,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse')) return;
+        if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
         this.cast(spoken);
@@ -300,6 +307,11 @@ export class OpushkaSpells {
         const canonical = name === 'SapiraDuel' ? 'Sapira' : name === 'LevitateDuel' ? 'Levitation' : name;
         const cost = SPELL_COST[canonical] ?? 0;
         if (!this.noHarm && this.mana < cost) { this.api.hud('Не хватает маны'); return; }
+        if(name==='Draw'){
+            this.drawing.start(this.api.rig()?.wandItem?.color);
+            this.api.hud('Рисуйте палочкой в воздухе · 12 секунд');
+            return;
+        }
         let { o, d } = this.aim(name!=='WindMaxima'&&!S.lift&&!['gather','utility','light','impulse'].includes(S.kind));
         if(name==='WindMaxima'){
             const chest=this.api.player().pos.clone().add(new V3(0,1.14,0));
@@ -698,6 +710,7 @@ export class OpushkaSpells {
             this.featherfall=false;
             this.waterWalk=null;
             this.releaseLift();
+            this.drawing?.stop();
             for(const sh of this.shields)if(sh.by===this._myId())sh.dead=true;
             this._wandLampOff();
             return true;
@@ -968,6 +981,7 @@ export class OpushkaSpells {
         this.stepLift(dt);
         this._lampStep();
         this._followStep(dt);
+        this.drawing?.update(dt);
         if(this.fireWindRings.length)this.stepFireWindRings(dt);
         this.cardilonLook?.update(dt);
         if(!this.featherfall&&!this.waterWalk&&!this.followLight)this.mana=Math.min(this.maxMana,this.mana+dt);
