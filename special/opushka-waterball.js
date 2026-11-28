@@ -9,8 +9,8 @@ const round=v=>Math.round(v*1000)/1000;
 const ease=t=>t*t*(3-2*t);
 
 export class OpushkaWaterball {
-    constructor({scene,waterAt,grip,trace,splash,impact,net,remotes,body,solid}) {
-        Object.assign(this,{scene,waterAt,grip,trace,splash,impact,net,remotes,body,solid});
+    constructor({scene,waterAt,grip,trace,splash,impact,net,remotes,body,solid,catchWater}) {
+        Object.assign(this,{scene,waterAt,grip,trace,splash,impact,net,remotes,body,solid,catchWater});
         this.geometry=new THREE.SphereGeometry(1,32,20);
         this.liquid=createWaterMaterial();
         this.ice=createWaterMaterial({ice:true});
@@ -169,6 +169,7 @@ export class OpushkaWaterball {
             drop.age+=dt;
             drop.vel.y-=9.8*dt;
             drop.pos.addScaledVector(drop.vel,dt);
+            if(this.catchWater?.(drop)){drop.done=true;continue;}
             const hit=this.trace(before,drop.pos,drop.radius);
             if(hit)drop.pos.copy(hit.p).addScaledVector(hit.n||new V3(0,1,0),.025);
             if(drop.vel.lengthSq()>9)this.impact(drop,before);

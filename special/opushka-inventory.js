@@ -618,6 +618,7 @@ export class OpushkaInventory extends Inventory {
             if (closedNow && !(hand === this.off && pocket) && !behind && !(hand === this.main && reach)) {
                 if (!this.pickNear(hand, position)) this.api.touch?.(hand,position);
             } else if (openedNow && this.held[hand] && !behind && !(hand === this.off && pocket) && !this.api.reading?.(hand)) {
+                if(this.held[hand].item.kind==='flask'&&this.api.keepFlask?.(position))continue;
                 const item=this.release(hand);
                 if(!this.api.pay?.(item,position)){
                     position.y = this.api.floor(position.x, position.z, position.y) + 0.12;

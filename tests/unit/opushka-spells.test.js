@@ -6,6 +6,7 @@ import { OpushkaInventory } from '../../special/opushka-inventory.js';
 import { OpushkaWhirl } from '../../special/opushka-whirl.js';
 import { pressSurface } from '../../special/opushka-drawdown.js';
 import { OpushkaFlasks } from '../../special/opushka-flasks.js';
+import { OpushkaCauldrons } from '../../special/opushka-cauldrons.js';
 
 const landscape = {
     groundH: () => -5,
@@ -63,6 +64,22 @@ test('a guest pays for a shore flask only once and recovers mana when the host r
     flasks.grant(result);
     assert.equal(produced,1);
     assert.equal(spells.mana,15);
+});
+
+test('repeated guest dip requests consume only one portion of cauldron potion',()=>{
+    const replies=[];
+    const net={isHost:true,localId:'H',send() {},sendTo:(_id,m)=>replies.push(m)};
+    const spells=new OpushkaSpells({net:()=>net});
+    spells._bodyOf=()=>new Vector3();
+    const pots=new OpushkaCauldrons(spells);
+    const pot={id:'pot',tilt:0,group:{position:new Vector3()},st:{phase:'ready',rec:'heal',por:3,water:6,color:0xbb8899}};
+    pots.list.set(pot.id,pot);
+    const request={from:'guest',mode:'dip',id:7,pot:pot.id};
+    pots.message(request,net);
+    pots.message(request,net);
+    assert.equal(pot.st.por,2);
+    assert.equal(replies[0].recipe,'heal');
+    assert.deepEqual(replies[0],replies[1]);
 });
 
 test('Liquidation checks the first held item, including the active wand', () => {

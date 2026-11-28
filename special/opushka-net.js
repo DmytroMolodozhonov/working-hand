@@ -65,6 +65,7 @@ export class OpushkaNet {
             this.api.loot?.()?.sync(id);
             this.api.sandSync?.(id);
             this.api.drawdownSync?.(id);
+            this.spells?.cauldrons?.sync(id);
         });
         net.on('disconnected', ({ reason }) => { this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
@@ -199,6 +200,15 @@ export class OpushkaNet {
             return;
         }
         if (m.t === 'cast' && m.from !== net.localId) { this.spells?.netCast(m); return; }
+        if(m.t==='opcauldron'){this.spells?.cauldrons?.message(m,net);return;}
+        if(m.t==='opcampfire'&&m.from&&m.from!==net.localId){
+            const p=this.remotes.get(m.from)?.P.pos;
+            if(p&&[m.o,m.d].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite))){
+                const o=new this.api.THREE.Vector3(...m.o),d=new this.api.THREE.Vector3(...m.d);
+                if(o.distanceToSquared(p)<4**2&&Math.abs(d.lengthSq()-1)<.025)this.spells?._campfire(o,d);
+            }
+            return;
+        }
         if(net.isHost&&m.t==='opflask-ask'&&m.from){this.spells?.flasks?.requested(m,m.from);return;}
         if(net.isClient&&m.t==='opflask-grant'&&m.from==='H'){this.spells?.flasks?.grant(m);return;}
         if(m.t==='opflask-show'&&m.from&&m.from!==net.localId){

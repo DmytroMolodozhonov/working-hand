@@ -31,6 +31,7 @@ import { OpushkaFireworks } from './opushka-fireworks.js';
 import { OpushkaWhirl } from './opushka-whirl.js';
 import { OpushkaDrawdown } from './opushka-drawdown.js';
 import { OpushkaFlasks } from './opushka-flasks.js';
+import { OpushkaCauldrons } from './opushka-cauldrons.js';
 import { isDrawdown } from '../src/game/Drawdown.js';
 import { WHIRL } from '../src/game/WhirlRules.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
@@ -93,6 +94,7 @@ export const SPELLS = {
     Drawdown: {ru:'Drawdown',kind:'utility'},
     DrawdownMaxima: {ru:'Drawdown Maxima',kind:'utility'},
     CreateFlask: {ru:'Create a Flask',kind:'utility'},
+    CreateCauldron: {ru:'Create a Cauldron',kind:'utility'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -177,6 +179,7 @@ export class OpushkaSpells {
         this.whirl=new OpushkaWhirl(this,SPELLS);
         this.drawdown=new OpushkaDrawdown(this);
         this.flasks=new OpushkaFlasks(this);
+        this.cauldrons=new OpushkaCauldrons(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -188,6 +191,7 @@ export class OpushkaSpells {
             }});
         this.waterball=new OpushkaWaterball({scene,waterAt:this.api.waterAt,grip:side=>this.waterGrip(side),
             trace:(a,b,r)=>this._worldHit(a,b,r,true),splash:(p,r,frozen)=>this.waterballSplash(p,r,frozen),
+            catchWater:drop=>this.cauldrons.catchWater(drop),
             impact:(drop,from)=>this.waterballImpact(drop,from),net:this.api.net,remotes:this.api.remotes,
             body:()=>this.api.player().pos,solid:p=>this.api.solid(p.x,p.y,p.z)>0||this.api.village?.()?.collisionBoxes(p.x,p.x,p.z,p.z).some(b=>p.y>b.minY&&p.y<b.maxY)});
         if(this.api.flourishFloor)this.flourish=new OpushkaFlourish(scene,this.api.flourishFloor);
@@ -276,7 +280,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Attack'&&this.whirl?.mine)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -366,7 +370,7 @@ export class OpushkaSpells {
             if (S && !this.me.dead) this.api.hud(this.me.frozen > 0 ? '❄️ Во льду не поколдуешь' : '💫 Вы оглушены');
             return;
         }
-        const building=name==='CreateFlask';
+        const building=name==='CreateFlask'||name==='CreateCauldron';
         if(this.fireworks?.run&&(name==='Fireworks'||!mayCast('Fireworks',name,{isBuild:building}))){
             this.api.hud('🎆 Салют ещё идёт — «Стоп», чтобы закончить');
             return;
@@ -380,16 +384,17 @@ export class OpushkaSpells {
         if ((this.me.wandOut || this.api.wandHeld?.() === false) && !building && S.kind !== 'shield' && S.kind!=='fireFlower' && !(this.noHarm&&name==='Fireworks') && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
         if (this.api.knows?.(name) === false) { this.api.hud('Сначала изучите это заклинание со свитка'); return; }
         if(name==='Spiralis'){this.whirl.cast();return;}
-        if(name==='CreateFlask'){
+        if(building){
+            const craft=name==='CreateFlask'?this.flasks:this.cauldrons;
             const primary=this.api.wandHand?.()||'R';
             if((this.me.wandOut||this.api.wandHeld?.()===false)&&this.api.armsLive()){
                 const hand=[primary,primary==='R'?'L':'R'].find(side=>this.api.armRaised?.(side));
                 const grip=hand&&this.waterGrip(hand);
-                if(grip)this.flasks.cast(grip.p,grip.d,hand);
-                else this.api.hud('Поднимите руку и скажите «Create a Flask»');
+                if(grip)craft.cast(grip.p,grip.d,hand);
+                else this.api.hud('Поднимите руку для заклинания');
             }else{
                 const {o,d}=this.aim(false);
-                this.flasks.cast(o,d,primary);
+                craft.cast(o,d,primary);
             }
             return;
         }
@@ -796,7 +801,11 @@ export class OpushkaSpells {
         if(name==='Flourish')return this.castFlourish(o,d);
         if(name==='Up')return this.api.up?.()||false;
         if(name==='SuitUp')return this.api.suitUp?.()||false;
-        if(name==='Fire')return this._campfire(o,d);
+        if(name==='Fire'){
+            if(!this._campfire(o,d))return false;
+            this.api.net()?.send({t:'opcampfire',o:o.toArray(),d:d.toArray()},true);
+            return true;
+        }
         if(name==='Fireworks')return this.fireworks?.start(o,d)||false;
         if(name==='Stand'){
             if(this.api.rig()?.limp){this.me.stun=0;this.api.recover?.(this.api.player());return true;}
@@ -1061,7 +1070,8 @@ export class OpushkaSpells {
     }
 
     _campfire(o,d) {
-        const hit=this._worldHit(o,o.clone().addScaledVector(d,11),0,true);
+        let hit=this._worldHit(o,o.clone().addScaledVector(d,11),0,true);
+        if(hit?.kind==='cauldron'&&hit.pot.tilt<.2){const {x,y,z}=hit.pot;hit={kind:'ground',p:new V3(x,y,z),n:new V3(0,1,0)};}
         if(hit?.kind!=='ground'||hit.n.y<.55||this.api.waterAt(hit.p.x,hit.p.z)
             ||this.campfires.some(f=>f.root.position.distanceToSquared(hit.p)<1.4))return false;
         this.fireWood ||= {geo:new THREE.CylinderGeometry(.064,.082,.65,9),mat:new THREE.MeshStandardMaterial({color:0x463323,roughness:.94})};
@@ -1464,6 +1474,7 @@ export class OpushkaSpells {
         this._me(dt);
         this.drawdown?.update(dt);
         this.flasks?.update(dt);
+        this.cauldrons?.update(dt);
         this.whirl?.update(dt);
         this.fireworks?.update(dt);
         this.stepLift(dt);
@@ -1831,6 +1842,19 @@ export class OpushkaSpells {
             const t = segSphere(a, b, rk.c, rk.r + rad);
             if (t !== null && (!best || t < best.t)) best = { t, p: a.clone().lerp(b, t), kind: 'rock', n: a.clone().sub(rk.c).normalize() };
         }
+        for(const box of this.cauldrons?.boxes(Math.min(a.x,b.x)-rad,Math.max(a.x,b.x)+rad,Math.min(a.z,b.z)-rad,Math.max(a.z,b.z)+rad)||[]){
+            const pot=box.pot,r=(box.maxX-box.minX)*.5+rad;
+            let t=segCylinder(a,b,pot.x,pot.z,r,box.minY-rad,box.maxY+rad),top=false;
+            if(a.y>box.maxY+rad&&b.y<=box.maxY+rad){
+                const cap=(a.y-box.maxY-rad)/(a.y-b.y);
+                const p=_u.copy(a).lerp(b,cap);
+                if(Math.hypot(p.x-pot.x,p.z-pot.z)<=r&&(t===null||cap<t)){t=cap;top=true;}
+            }
+            if(t!==null&&(!best||t<best.t)){
+                const p=a.clone().lerp(b,t),n=top?new V3(0,1,0):new V3(p.x-pot.x,0,p.z-pot.z).normalize();
+                best={t,p,n,kind:'cauldron',pot};
+            }
+        }
         return house && (!best || house.t < best.t) ? house : best;
     }
 
@@ -1913,7 +1937,8 @@ export class OpushkaSpells {
         spellLog(`${b.name} → ${w.kind} на ${b.age.toFixed(2)} с, ${w.p.distanceTo(b.hand).toFixed(1)} м`);
         if(b.S.kind==='liquidation'){
             const dust=w.kind==='ground'&&this.api.liquidateGround?.(w.p,w.n)||
-                w.kind==='house'&&w.town.liquidatePart(w.part,w.p,b.by,!!b.S.max);
+                w.kind==='house'&&w.town.liquidatePart(w.part,w.p,b.by,!!b.S.max)||
+                w.kind==='cauldron'&&b.S.max&&!this.api.net()?.isClient&&this.cauldrons.remove(w.pot.id);
             this._liquidationDust(b,w.p,dust);
             return;
         }
@@ -2011,6 +2036,7 @@ export class OpushkaSpells {
         const R = BLAST.R * Math.sqrt(pw);
         if(b.mine)this._succeeded(b.name);
         this.api.loot?.()?.blast(p,R,b.by);
+        this.cauldrons?.blast(p,R*soft);
         this.waterball?.shatter(p,R*soft);
         const G = this.glow, Sm = this.smoke;
         if (water) this.waterBurst(p, R, soft);
