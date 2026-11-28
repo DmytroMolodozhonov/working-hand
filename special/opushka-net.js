@@ -206,6 +206,7 @@ export class OpushkaNet {
         if(m.t==='opquake'){this.spells?.quake?.message(m,net);return;}
         if(m.t==='opwallrise'){this.spells?.breakthrough?.message(m,net);return;}
         if(m.t==='opair'){this.spells?.airBubble?.message(m,net);return;}
+        if(m.t==='opwave'){this.spells?.waves?.message(m,net);return;}
         if(m.t==='opcampfire'&&m.from&&m.from!==net.localId){
             const p=this.remotes.get(m.from)?.P.pos;
             if(p&&[m.o,m.d].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite))){

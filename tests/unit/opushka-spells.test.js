@@ -8,6 +8,7 @@ import { pressSurface } from '../../special/opushka-drawdown.js';
 import { OpushkaFlasks } from '../../special/opushka-flasks.js';
 import { OpushkaCauldrons } from '../../special/opushka-cauldrons.js';
 import { OpushkaAirBubble } from '../../special/opushka-air-bubble.js';
+import { OpushkaWave, waveWater } from '../../special/opushka-wave.js';
 
 const landscape = {
     groundH: () => -5,
@@ -15,6 +16,26 @@ const landscape = {
     trees: () => [],
     rocks: () => [],
 };
+
+test('Wave Attack needs enough connected mapped water, even when humidity magic is active', () => {
+    const point=new Vector3(), groundH=()=>-4;
+    assert.equal(waveWater({ groundH, waterAt: () => false, humidity: true }, point), false);
+    assert.equal(waveWater({ groundH, waterAt: (x,z) => Math.abs(x)<2&&Math.abs(z)<2 }, point), false);
+    assert.equal(waveWater({ groundH, waterAt: (x,z) => Math.abs(z)<2 }, point), true);
+});
+
+test('Wave Attack hits a guest once and only on the host decision', () => {
+    const hits=[];
+    const wave=new OpushkaWave({ api: {}, _myId: ()=>'guest', hurtMe: (...hit)=>hits.push(hit) }, SPELLS);
+    const guest={isClient:true};
+    const msg={mode:'hit',who:'guest',by:'caster',id:2,name:'WaveAttack',dir:[0,0,1],push:12,up:2.5};
+    wave.message({...msg,from:'caster'},guest);
+    assert.equal(hits.length,0);
+    wave.message({...msg,from:'H'},guest);
+    wave.message({...msg,from:'H'},guest);
+    assert.equal(hits.length,1);
+    assert.deepEqual(hits[0],['WaveAttack',new Vector3(0,0,1),'caster',{hp:0,push:12,up:2.5}]);
+});
 
 test('Air Bubble reserves the guest cost once and only the host can confirm it', () => {
     const pos = new Vector3(2, -2.2, 2);

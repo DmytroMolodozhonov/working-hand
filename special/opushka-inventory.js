@@ -442,7 +442,7 @@ export class OpushkaInventory extends Inventory {
         let moved=false;
         for(const entry of this.loose){
             if(entry.onTake)continue;
-            const impulse=push(entry.body?.com()||entry.model.position);
+            const impulse=push(entry.body?.com()||entry.model.position,entry);
             if(!impulse)continue;
             entry.body ||= new RigidProp(entry.model);
             entry.body.push(impulse);
