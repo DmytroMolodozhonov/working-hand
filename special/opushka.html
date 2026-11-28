@@ -197,6 +197,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   invisibleAppearance:()=>[charRoot,charCustom?.wrap,inventory?.held.L?.model,inventory?.held.R?.model],
   knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
+  loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:()=>inventory?.liquidateHeld(),liquidateGround,
   stripMe:()=>inventory?.stripArmor(),
   suitUp:()=>inventory?.suitUp(),
   up:()=>{if(player.locked||!player.grounded&&!player.swimming)return false;player.grounded=false;player.vy=Math.max(player.vy,player.swimming?5.2:4.4);return true;},
@@ -354,6 +355,13 @@ function sandTarget(o,d){
   if(hit?.kind!=='ground'||Math.abs(hit.p.y-groundH(hit.p.x,hit.p.z))>.36)return -1;
   const {x,z}=hit.p,k=sandNode(x,z);
   return SAND[k]&&Math.abs(x)<PLAY+1&&Math.abs(z)<PLAY+1?k:-1;
+}
+function liquidateGround({x,y,z},normal){
+  const top=groundH(x,z);
+  if(Math.abs(x)>620||Math.abs(z)>620||Math.abs(y-top)>.55)return false;
+  if(!(SAND[sandNode(x,z)]||top>56||normal.y<.48||townPath(x,z)))return false;
+  dentGround(x,z,2.05,.48,y,false);
+  return true;
 }
 function sandRoom(){
   return inventory.slots.reduce((room,s)=>room+(s?(s.kind==='res'&&s.block===BLOCK.SAND?STACK-s.count:0):STACK),0);

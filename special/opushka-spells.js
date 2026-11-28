@@ -30,6 +30,8 @@ import { BURN } from '../src/game/Burning.js';
 import { FIREFIGHT, inCone } from '../src/game/Firefighting.js';
 import { FIRE_MAXIMA } from '../src/game/WaterVortex.js';
 import { SLOW } from '../src/game/Slow.js';
+import { LIQ, liquidationNeedsMaxima } from '../src/game/Liquidation.js';
+import { isGodGift } from '../src/game/ItemTypes.js';
 import { DUEL_RANGE, duelRange, emptyRange } from '../src/game/DuelRange.js';
 import { DAMAGE } from '../src/game/Damage.js';
 import { MANA, FIRST_SPELL } from '../src/game/Mana.js';
@@ -76,6 +78,7 @@ export const SPELLS = {
     EarthDust: {ru:'Earth Veil',kind:'earthVeil'},
     Caligo: {ru:'Caligo',kind:'darkFog'},
     Accentric: {ru:'Accentric',kind:'bolt',speed:17,color:0xb364ed,core:0xf4c4ff,size:.05,life:3.2,confuse:true},
+    Liquidation: {ru:'Ликвидация',kind:'liquidation',speed:LIQ.SPEED*.6,range:LIQ.RANGE*.6,color:0x9f8caa,core:0xd4c7db,size:.075,hp:LIQ.DMG},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -1176,7 +1179,7 @@ export class OpushkaSpells {
         halo.scale.setScalar(S.size * (S.kind === 'orb' ? 9 : 11));
         core.add(halo); halo.scale.divideScalar(S.size);
         this.api.scene.add(core);
-        const b = { name, S, by, reach:S.slow?(reach??DUEL_RANGE.EMPTY*.52):null, id: castId, mine, p: o.clone(), v: d.clone().multiplyScalar(S.speed), age: 0, core, halo, hand: o.clone(), dir: d.clone(), done: false, spin: Math.random() * 6 };
+        const b = { name, S, by, reach:S.range??(S.slow?(reach??DUEL_RANGE.EMPTY*.52):null), id: castId, mine, p: o.clone(), v: d.clone().multiplyScalar(S.speed), age: 0, core, halo, hand: o.clone(), dir: d.clone(), done: false, spin: Math.random() * 6 };
         if (S.kind === 'bolt') b.streak = this._makeBeam(S.color, S.core);
         this.bolts.push(b);
         this._castFx(b);
@@ -1528,17 +1531,23 @@ export class OpushkaSpells {
         if (b.name.startsWith('Jolt') && Math.random() < 0.6) this.smoke.spawn(b.p, _v.set(0, 0, 0), 0xdfeeff, 0.05, 0.3, { grow: 1.6, alpha: 0.12 });
         if (b.name.startsWith('Ice') && Math.random() < 0.7) G.spawn(b.p, _v.set(rnd(-0.3, 0.3), rnd(-0.5, 0), rnd(-0.3, 0.3)), 0xffffff, 0.012, 0.6, { drag: 1, grav: 0.8 });
         if (maxi && b.age < 0.45) for (let i = 0; i < 5; i++) G.spawn(b.hand, _v.copy(b.dir).multiplyScalar(rnd(5, 10)).add(_w.set(rnd(-2, 2), rnd(-2, 2), rnd(-2, 2))), Math.random() < 0.4 ? 0xffffff : 0xffa030, rnd(0.03, 0.06), rnd(0.15, 0.3), { drag: 3 });
-        if (b.age < 0.06) return; // (the first moment: out of the hand)
+        const dissolves=S.kind==='liquidation';
+        if (b.age < 0.06 && !dissolves) return; // (the first moment: out of the hand)
         // what it meets on the way a → b.p: a shield, a body, a tree or a rock, the ground
         const sh = this._shieldHit(a, b.p, b.by);
-        if (sh) { this._onShield(b, a.lerp(b.p, sh.t), sh.sh); return; }
+        if (sh&&!dissolves) { this._onShield(b, a.lerp(b.p, sh.t), sh.sh); return; }
         let hit = null, ht = 2;
         for (const t of this._targets()) {
-            if (t.id === b.by || b.age < 0.25 && t.kind === 'me' && b.mine) continue; // (not the caster himself as it leaves the hand)
+            if (t.id === b.by || t.kind === 'me' && b.mine && (dissolves||b.age < 0.25)) continue;
             const tt = t.h ? segCapsule(a, b.p, t.base, t.r + S.size, t.h) : segSphere(a, b.p, t.c, t.r + S.size);
             if (tt !== null && tt < ht) { ht = tt; hit = t; }
         }
-        const world = this._worldHit(a, b.p, S.size, S.kind === 'orb');
+        const world = this._worldHit(a, b.p, S.size, S.kind === 'orb'||dissolves);
+        if(dissolves){
+            const object=this._liquidationObject(a,b.p,Math.min(ht,world?.t??2,sh?.t??2));
+            if(object){this._liquidateObject(b,object);return;}
+            if(sh&&sh.t<=Math.min(ht,world?.t??2)){this._onShield(b,a.lerp(b.p,sh.t),sh.sh);return;}
+        }
         const endAt = Math.min(world?.t ?? 1, ht);
         if (S.kind === 'bolt' && this._tryClash(b, a, a.clone().lerp(b.p, endAt))) return;
         if (world && world.t < ht) { this._onWorld(b, world); return; }
@@ -1725,8 +1734,61 @@ export class OpushkaSpells {
         if (b.S.kind === 'orb'&&!b.S.incendiary) this._explode(b, p, 0.4); // (a blast on the shield: it still goes off, softened behind it)
     }
 
+    _liquidationObject(a,end,limit) {
+        let hit=null;
+        const check=(point,r,object)=>{
+            const t=segSphere(a,end,point,r);
+            if(t===null||t>=limit)return;
+            limit=t;
+            hit={...object,point};
+        };
+        for(const loose of this.api.loose?.()||[]){
+            const r=loose.item.kind==='weapon'?LIQ.WEAPON_R:LIQ.THING_R;
+            check(loose.model.position,r,{loose});
+        }
+        for(const crystal of this.api.loot?.()?.clusters?.values()||[]){
+            if(crystal.mesh)check(crystal.mesh.position,LIQ.THING_R,{crystal});
+        }
+        for(const fire of this.campfires)check(fire.root.position.clone().add(new V3(0,.25,0)),LIQ.THING_R,{fire});
+        return hit;
+    }
+
+    _liquidateObject(b,hit) {
+        let dust=false;
+        const loot=this.api.loot?.();
+        const author=!this.api.net()?.isClient;
+        if(hit.fire){this._removeFire(hit.fire);dust=true;}
+        else if(hit.crystal){
+            if(author)loot.publishTaken(hit.crystal.id,b.by);
+            dust=true;
+        }else if(!isGodGift(hit.loose.item)&&!liquidationNeedsMaxima(hit.loose.item)&&
+            (!hit.loose.onTake||hit.loose.item.uid?.startsWith('cave:'))){
+            if(author){
+                if(hit.loose.item.uid?.startsWith('cave:'))loot?.publishTaken(hit.loose.item.uid);
+                else this.api.discardLoose?.(hit.loose);
+            }
+            dust=true;
+        }
+        this._liquidationDust(b,hit.point,dust);
+    }
+
+    _liquidationDust(b,p,dissolved) {
+        b.done=true;
+        if(dissolved&&b.mine)this._succeeded(b.name);
+        const S=b.S;
+        for(let i=0;i<(dissolved?22:8);i++)this.smoke.spawn(p,
+            _v.set(rnd(-.65,.65),rnd(.15,1.3),rnd(-.65,.65)),i%3?S.color:S.core,
+            rnd(.055,.15),rnd(.45,.85),{grow:.6,alpha:.55,drag:2});
+        this.sound(dissolved?'dust':'hit',p,.5,S.color);
+    }
+
     _onWorld(b, w) {
         spellLog(`${b.name} → ${w.kind} на ${b.age.toFixed(2)} с, ${w.p.distanceTo(b.hand).toFixed(1)} м`);
+        if(b.S.kind==='liquidation'){
+            const dust=w.kind==='ground'&&this.api.liquidateGround?.(w.p,w.n);
+            this._liquidationDust(b,w.p,dust);
+            return;
+        }
         if(b.S.incendiary){
             b.done=true;
             if(w.kind==='water'){
@@ -1800,6 +1862,7 @@ export class OpushkaSpells {
                 return;
             }
             if(S.strip)village.stripArmor?.(t.npc);
+            if(S.kind==='liquidation'&&!net?.isClient)village.liquidateHeld(t.npc);
             village.hit(t.npc,b.name==='AvadaKedavra'?t.npc.hp:S.hp||0,b.dir,b.by,{
                 push:S.slow?2.2:S.push||0,hostile:!!S.slow,up:S.push?2.5+S.push*.15:0,stun:S.stun||0,freeze:S.freeze||0,
             });
@@ -2073,6 +2136,7 @@ export class OpushkaSpells {
         if (S.strip)this.api.stripMe?.();
         if (name.startsWith('Jolt')||S.strip) { up = 2.5 + push * 0.15; me.stun = Math.max(me.stun, 0.6); }
         if (push > 0) { P.vel.x += dir.x * push; P.vel.z += dir.z * push; P.vy = Math.max(P.vy, up); P.grounded = false; }
+        if(S.kind==='liquidation'&&!this.noHarm)this.api.liquidateHeld?.();
         if (hp > 0) this._damage(hp, by);
         if (me.dead || S.stun || push >= 4.5) {
             if (!me.dead) me.stun = Math.max(me.stun, push >= 4.5 ? 2.4 : S.stun || 0);
@@ -2200,6 +2264,7 @@ export class OpushkaSpells {
         else if (S.freeze) { pg.frozen = S.freeze; pg.ko = S.freeze; throwIt(0, 0); pg.hp -= S.burn * S.freeze * 0.5; }
         else if(S.slow){pg.slowT=SLOW.TIME;throwIt(1.85,.55);pg.ko=.45;}
         else if (S.disarm) { throwIt(2, 1); pg.ko = 0.8; } // (a pig has no wand: only the shove)
+        else if (S.kind==='liquidation') pg.hp-=S.hp;
         this.api.oink(pg);
         if (pg.hp <= 0) { pg.dead = true; pg.ko = 1e9; pg.state = 'ko'; pg.deadAt = performance.now(); }
     }

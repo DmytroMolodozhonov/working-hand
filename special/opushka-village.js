@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createRng } from '../src/core/math.js';
 import { OUTFITS, fitArmor, residentWardrobe } from './opushka-appearance.js';
 import { makePiece, makeRobe } from '../src/game/ArmorTypes.js';
+import { disposeModel } from '../src/game/ItemTypes.js';
 import { EXPELLIARMUS, pickFlight } from '../src/game/Expelliarmus.js';
 import { RIGID, RigidProp } from '../src/game/RigidProp.js';
 import { CASTLE_PLAN, CASTLE_HOUSES, MARKET_SITE, TOWN_PATHS, TOWN_STALLS, buildOpushkaCastle } from './opushka-castle.js';
@@ -1669,6 +1670,14 @@ export class OpushkaSettlements {
     }
     hit(npc,...args) { npc.town.hit(npc,...args); }
     disarm(npc) { return npc.town.disarm(npc); }
+    liquidateHeld(npc) {
+        if(!npc.sword)return;
+        const {model}=npc.sword;
+        model.removeFromParent();
+        disposeModel(model);
+        npc.rig.fingers.R.grip=null;
+        npc.sword=null;
+    }
     stripArmor(npc) { npc.town.stripArmor(npc); }
 
     blast(p,power,radius) {

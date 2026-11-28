@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { liquidationNeedsMaxima, slotVerdict } from '../src/game/HeldBreak.js';
 import { Inventory, POCKET_STAY, CREATIVE_APPLES, lookSteady, RESOURCE } from '../src/game/Inventory.js';
-import { ITEM_INFO, makeItemModel, disposeModel, starterWand } from '../src/game/ItemTypes.js';
+import { ITEM_INFO, makeItemModel, disposeModel, starterWand, isGodGift } from '../src/game/ItemTypes.js';
 import { BACK_HOLD } from '../src/game/BackInteraction.js';
 import { BELT_TOP, BELT_TIP, TUCK_LOOK, TAKE_LOOK, beltGrip, BELT_TAKE_CURL } from '../src/game/WandBelt.js';
 import { fingerCurl } from '../src/entities/HandPose.js';
@@ -296,6 +297,15 @@ export class OpushkaInventory extends Inventory {
         return held.item;
     }
 
+    liquidateHeld() {
+        if(this.wandInHand())return;
+        const hand=this.held[this.main]?this.main:this.off;
+        const item=this.held[hand]?.item;
+        if(!item||slotVerdict({item,godGift:isGodGift(item),magic:liquidationNeedsMaxima(item),arena:item.arenaWand},false).act!=='break')return;
+        this.release(hand);
+        this._render();
+    }
+
     putInPocket() {
         const held = this.held[this.off], slot = this.heldFrom;
         if (!held) return true;
@@ -439,7 +449,11 @@ export class OpushkaInventory extends Inventory {
     }
 
     removeLoose(uid) {
-        const i = this.loose.findIndex((entry) => entry.item.uid === uid);
+        this.discardLoose(this.loose.find((entry) => entry.item.uid === uid));
+    }
+
+    discardLoose(entry) {
+        const i = this.loose.indexOf(entry);
         if (i < 0) return;
         const [{model}] = this.loose.splice(i,1);
         model.removeFromParent();

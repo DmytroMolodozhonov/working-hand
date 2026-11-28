@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CylinderGeometry, Scene, Vector3 } from 'three';
 import { OpushkaSpells, SPELLS } from '../../special/opushka-spells.js';
+import { OpushkaInventory } from '../../special/opushka-inventory.js';
 
 const landscape = {
     groundH: () => -5,
@@ -9,6 +10,22 @@ const landscape = {
     trees: () => [],
     rocks: () => [],
 };
+
+test('Liquidation checks the first held item, including the active wand', () => {
+    const inventory=Object.create(OpushkaInventory.prototype);
+    const released=[];
+    Object.assign(inventory,{main:'R',off:'L',held:{R:null,L:{item:{kind:'apple'}}},api:{disarmed:()=>false},
+        wandStowed:false,release:hand=>released.push(hand),_render() {}});
+    inventory.liquidateHeld();
+    assert.deepEqual(released,[]);
+    inventory.wandStowed=true;
+    inventory.held.R={item:{kind:'wand'}};
+    inventory.liquidateHeld();
+    assert.deepEqual(released,[]);
+    inventory.held.R=null;
+    inventory.liquidateHeld();
+    assert.deepEqual(released,['L']);
+});
 
 test('Bombardo stops at the water surface while a beam can cross it', () => {
     const spells = new OpushkaSpells(landscape);
