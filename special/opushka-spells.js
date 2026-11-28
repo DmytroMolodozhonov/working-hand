@@ -33,6 +33,7 @@ import { CLASH, DUEL, clashPush } from '../src/game/Duel.js';
 import { segmentToSegment } from '../src/game/SegmentContact.js';
 import { aimOffset, steadyDir, applyAimOffset } from '../src/game/AimHold.js';
 import { isWindRing, windRingPush } from '../src/game/WindRing.js';
+import { FEATHER, featherSpeed } from '../src/game/Featherfall.js';
 import { LEVITATE } from '../src/game/Levitation.js';
 import { fromGame, soundingLine } from '../src/audio/GameVoices.js';
 import { cardilonCost } from '../src/game/CardilonRules.js';
@@ -69,6 +70,7 @@ export const SPELLS = {
     Accio: { ru: 'Акцио', kind: 'utility' },
     Alohomora: { ru: 'Алохомора', kind: 'utility' },
     Lock: { ru: 'Lock', kind: 'utility' },
+    Featherfall: { ru:'Featherfall', kind:'utility' },
     Up: { ru: 'Up', kind: 'utility' },
     Stand: { ru: 'Stand', kind: 'utility' },
     Stop: { ru: 'Stop', kind: 'utility' },
@@ -314,8 +316,8 @@ export class OpushkaSpells {
             const success=S.kind==='light'?this._lightSpell(name,o,d):this._utility(name,o,d);
             if(success){
                 if(!this.noHarm)this.mana-=cost;
-                this._succeeded(name);
-                this.sound('cast',o,.45);
+                if(name!=='Featherfall')this._succeeded(name);
+                this.sound(name==='Featherfall'?'gust':'cast',o,.45);
                 this.api.hud('«'+S.ru+'»');
             }
             return;
@@ -326,6 +328,40 @@ export class OpushkaSpells {
         this.api.hud(`🪄 «${S.ru}»`);
         this._spawn(name, o, d, id, castId, true);
         if (name !== 'Inferno') this.api.net()?.send({ t: 'cast', n: name, o: [o.x, o.y, o.z].map(r3), d: [d.x, d.y, d.z].map(r4), id: castId }, true);
+    }
+
+    startFeatherfall(direction) {
+        const player=this.api.player();
+        if(this.featherfall)return false;
+        if(direction.y>-.55){
+            this.api.hud('Направьте палочку вниз, в сторону падения');
+            return false;
+        }
+        if(player.grounded||player.swimming||player.flying||player.vy>=-.2||this.api.rig()?.limp){
+            this.api.hud('Featherfall применяется во время падения');
+            return false;
+        }
+        this.featherfall=true;
+        this.api.airGust?.(player.pos,direction,1,true);
+        return true;
+    }
+
+    fallVelocity(velocity,dt) {
+        if(!this.featherfall||velocity>=0)return velocity-11.5*dt;
+        if(!this.noHarm){
+            const drain=FEATHER.DRAIN*dt;
+            if(this.mana<drain){this.featherfall=false;return velocity-11.5*dt;}
+            this.mana-=drain;
+        }
+        return featherSpeed(velocity,dt);
+    }
+
+    landFromFall(speed,damage) {
+        const soft=this.featherfall&&speed<=FEATHER.SAFE;
+        this.featherfall=false;
+        if(soft)this._succeeded('Featherfall');
+        else if(damage>0)this._damage(damage);
+        return soft;
     }
 
     liftTarget(origin, direction) {
@@ -479,6 +515,7 @@ export class OpushkaSpells {
     _utility(name,o,d) {
         if(name==='Alohomora'||name==='Lock')return this.api.village?.()?.doorSpell(o,d,name==='Lock')||false;
         if(name==='Accio')return this.api.callItem?.(o,d)||false;
+        if(name==='Featherfall')return this.startFeatherfall(d);
         if(name==='Up')return this.api.up?.()||false;
         if(name==='SuitUp')return this.api.suitUp?.()||false;
         if(name==='Fire')return this._campfire(o,d);
@@ -499,6 +536,7 @@ export class OpushkaSpells {
             return this.api.standSpell?.()||false;
         }
         if(name==='Stop'){
+            this.featherfall=false;
             this.releaseLift();
             for(const sh of this.shields)if(sh.by===this._myId())sh.dead=true;
             this._lightSpell('Nox',o,d);
@@ -710,7 +748,7 @@ export class OpushkaSpells {
         this.stepLift(dt);
         this._lampStep();
         this.cardilonLook?.update(dt);
-        this.mana=Math.min(this.maxMana,this.mana+dt);
+        if(!this.featherfall)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {
             sh.t += dt; this._placeShield(sh); sh.mesh.material.uniforms.uTime.value = this.api.U.uTime.value;
             const fade = Math.min(1, sh.t * 6) * (1 - clamp((sh.t - sh.life + 0.6) / 0.6, 0, 1));

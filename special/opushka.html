@@ -145,6 +145,7 @@ import { OpushkaSpells, HERO } from './opushka-spells.js';
 import { PortalLoader } from '../src/ui/PortalLoader.js';
 import { ZnsArms } from './opushka-hands.js';
 import { makeItemModel, describeItem } from '../src/game/ItemTypes.js';
+import { fallEntry, playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { STACK } from '../src/game/Inventory.js';
 import { BLOCK } from '../src/world/Terrain.js';
 import { scrollKey } from '../src/game/SpellBook.js';
@@ -181,7 +182,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   recover:(state)=>recoverLimp(charRig,bodyWorld,state),
   airGust:(...args)=>airFx.gust(...args),blowItems:push=>inventory?.blowLoose(push),
   fallResident:(state,dir,force)=>tipAvatar(state.rig,state,dir,force),liftFloor:(x,z,y)=>bodyWorld.floor(x,z,y),
-  knows:(name)=>name!=='WindMaxima'||CREATIVE||learnedScrolls.has('s:WindMaxima'),
+  knows:(name)=>CREATIVE||!['WindMaxima','Featherfall'].includes(name)||learnedScrolls.has('s:'+name),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   stripMe:()=>inventory?.stripArmor(),
   suitUp:()=>inventory?.suitUp(),
@@ -1531,6 +1532,7 @@ function updatePlayer(dt){
   }
   if(player.landT>0.1)target.multiplyScalar(0.4);
   if(charRig?.limp){
+    spells.featherfall=false;player.fallTop=null;
     player.flying=false;wingFlight?.land();stepLimp(charRig,bodyWorld,dt,player);
   }else{
   player.vel.lerp(target,1-Math.exp(-dt*(player.swimming?2.8:player.grounded?(len>0?5:7):0.7)));
@@ -1569,17 +1571,35 @@ function updatePlayer(dt){
   const wasSwimming=player.swimming;
   player.swimming=!!waterAt(p.x,p.z)&&outdoors<-0.73&&p.y<-0.60&&p.y>=outdoors-0.25;
   if(((!AUTO&&keys.Space)||joy.jump)&&player.grounded&&playing&&!player.locked&&player.landT<0.05&&!player.jumpPrep){player.jumpPrep=1e-4;joy.jump=false;}
-  if(player.jumpPrep>0){player.jumpPrep+=dt;if(player.jumpPrep>=0.14){const hs=Math.hypot(player.vel.x,player.vel.z);player.jumpPrep=0;player.airStyle=hs>2.6?'leap':'tuck';player.vy=4.5+hs*0.12;player.grounded=false;audio.step(2,true);}}
+  if(player.jumpPrep>0){player.jumpPrep+=dt;if(player.jumpPrep>=0.14){const hs=Math.hypot(player.vel.x,player.vel.z);player.jumpPrep=0;player.fallEntry=null;player.fallTop=player.pos.y;player.airStyle=hs>2.6?'leap':'tuck';player.vy=4.5+hs*0.12;player.grounded=false;audio.step(2,true);}}
   if(player.swimming){
+    spells.featherfall=false;player.fallTop=null;
     if(!wasSwimming)spells.waterBurst(p,clamp(0.48+Math.abs(player.vy)*0.11,0.48,1.9),0.7);
     const diving=player.crouch&&!player.locked;
     const targetY=diving?Math.max(outdoors+0.14,p.y-1.8*dt):Math.max(outdoors,-1.12);
     p.y=diving?targetY:lerp(p.y,targetY,1-Math.exp(-dt*2.3));
     player.grounded=false;player.vy=0;player.jumpPrep=0;joy.jump=false;
-  }else if(!player.grounded){if(!player.flying)player.vy-=11.5*dt;p.y+=player.vy*dt;
+  }else if(!player.grounded){
+    if(player.flying){spells.featherfall=false;player.fallTop=null;}
+    else{
+      player.fallTop=Math.max(player.fallTop??p.y,p.y);
+      player.vy=spells.fallVelocity(player.vy,dt);
+    }
+    p.y+=player.vy*dt;
     if(player.vy>0&&caves?.tile(p.x,p.z)&&surfaceDensity(p.x,p.y+head,p.z)>0){p.y=oldY;player.vy=0;if(wingFlight?.state.air)wingFlight.state.vy=0;}
-    if(player.pos.y<=g&&player.vy<0){player.justLanded=player.vy;player.landT=0.22*clamp(-player.vy/5,0.3,1);player.pos.y=g;player.grounded=true;player.vy=0;player.flying=false;wingFlight?.land();audio.step(3.5,true);}}
-  else{if(player.pos.y-g>0.35){player.grounded=false;player.vy=0;}else player.pos.y=dt>0?lerp(player.pos.y,g,1-Math.exp(-dt*14)):g;}
+    if(p.y<=g&&player.vy<0){
+      const landingSpeed=-player.vy,drop=Math.max(0,((player.fallTop??p.y)-g)/.52);
+      p.y=g;player.grounded=true;player.vy=0;player.flying=false;wingFlight?.land();
+      const soft=spells.landFromFall(landingSpeed,playerFallDamage(drop,player.fallEntry||{}));
+      player.justLanded=soft?-.35:-landingSpeed;player.landT=soft?.06:.22*clamp(landingSpeed/5,.3,1);
+      player.fallTop=null;player.fallEntry=null;
+      audio.step(soft?1.15:3.5,true);
+    }
+  }
+  else{if(player.pos.y-g>0.35){
+    player.fallEntry=fallEntry({grounded:true,jumping:false,knocked:player.locked,vy:player.vy,speed:Math.hypot(player.vel.x,player.vel.z)/.52});
+    player.grounded=false;player.vy=0;player.fallTop=p.y;
+  }else player.pos.y=dt>0?lerp(player.pos.y,g,1-Math.exp(-dt*14)):g;}
   if(beforeFly&&!player.flying)flightBoost=false;
   if(player.swimming){player.flying=false;wingFlight?.land();}
   }
