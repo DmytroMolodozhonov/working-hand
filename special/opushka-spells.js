@@ -35,7 +35,7 @@ import { SPELL_COST } from '../src/game/SpellCosts.js';
 import { CLASH, DUEL, clashPush } from '../src/game/Duel.js';
 import { segmentToSegment } from '../src/game/SegmentContact.js';
 import { aimOffset, steadyDir, applyAimOffset } from '../src/game/AimHold.js';
-import { isWindRing, windRingPush } from '../src/game/WindRing.js';
+import { WIND_RING, isWindRing, windRingPush } from '../src/game/WindRing.js';
 import { IMPULSE, impulsePush } from '../src/game/WindImpulse.js';
 import { pointsUp, pointsAtSelf } from '../src/game/WandAim.js';
 import { WALK, lowManaWarn } from '../src/game/WaterWalk.js';
@@ -131,6 +131,7 @@ export class OpushkaSpells {
         this.campfires=[];
         this.burning=new Map();
         this.groundFire=[];
+        this.fireWindRings=[];
         this.light = { position: new V3(), color: new THREE.Color(0xffa050), intensity: 0 }; this._lightT = 0; this._lightK = 0; this._lightTau = 1; this._ember = 0; // (not a THREE light: the shaders' own flash — uFlashV/uFlashC)
         U.uBlast.value = Array.from({ length: MAX_BLASTS }, () => new THREE.Vector4(0, 0, 0, -1e4));
         U.uBlastP.value = Array.from({ length: MAX_BLASTS }, () => new THREE.Vector4(0, 0, 0, 0));
@@ -299,7 +300,11 @@ export class OpushkaSpells {
         const canonical = name === 'SapiraDuel' ? 'Sapira' : name === 'LevitateDuel' ? 'Levitation' : name;
         const cost = SPELL_COST[canonical] ?? 0;
         if (!this.noHarm && this.mana < cost) { this.api.hud('Не хватает маны'); return; }
-        let { o, d } = this.aim(!S.lift&&!['gather','utility','light','impulse'].includes(S.kind));
+        let { o, d } = this.aim(name!=='WindMaxima'&&!S.lift&&!['gather','utility','light','impulse'].includes(S.kind));
+        if(name==='WindMaxima'){
+            const chest=this.api.player().pos.clone().add(new V3(0,1.14,0));
+            if(pointsUp(d)||pointsAtSelf(o,d,chest)){o=chest;d=new V3(0,1,0);}
+        }
         if(S.kind==='impulse'){
             const chest=this.api.player().pos.clone().add(new V3(0,1.14,0));
             if(!pointsUp(d)&&!pointsAtSelf(o,d,chest)){
@@ -832,16 +837,42 @@ export class OpushkaSpells {
     castGust(name,origin,direction,caster,mine) {
         const power=SPELLS[name].power, radial=isWindRing(name,direction);
         const source=this._bodyOf(caster);
-        if(radial&&source)origin=source.clone().add(new V3(0,.65,0));
-        this.api.airGust?.(origin,direction,power,radial);
         const scale=.60, range=(power>1?24:14)*scale;
+        const radius=WIND_RING.R*scale;
+        if(radial){
+            if(source)origin=source.clone().add(new V3(0,.95,0));
+            this.fireWindRings.push({origin:origin.clone(),elapsed:0,radius,speed:WIND_RING.SPEED*scale});
+            if(this.fireWindRings.length>12)this.fireWindRings.shift();
+        }
+        this.api.airGust?.(origin,direction,power,radial,radial?radius:null);
         const force=point=>{
             if(!radial)return windPushAt(origin,direction,point,range,13*power*scale,2.5*scale);
             const scaled=point.clone().sub(origin).divideScalar(scale).add(origin);
             return windRingPush(origin,scaled)?.multiplyScalar(scale) || null;
         };
-        const door=this.api.village?.()?.windDoor(origin,direction);
-        this.applyAirPush(name,origin,caster,mine,force,WIND_BODY_K,1.25,door);
+        const village=this.api.village?.();
+        const door=radial?village?.impulseDoors(origin,radius):village?.windDoor(origin,direction);
+        this.applyAirPush(name,origin,caster,mine,force,WIND_BODY_K,1.25,door||radial);
+    }
+
+    stepFireWindRings(dt) {
+        for(const ring of this.fireWindRings){
+            ring.elapsed+=dt;
+            const {origin,radius,speed,elapsed}=ring, reach=Math.min(radius,elapsed*speed);
+            const doused=point=>point.distanceToSquared(origin)<=reach*reach;
+            for(let i=this.campfires.length-1;i>=0;i--){
+                const fire=this.campfires[i];
+                if(doused(fire.flame.getWorldPosition(_w)))this._removeFire(fire);
+            }
+            this.groundFire=this.groundFire.filter(fire=>{
+                if(!doused(fire.position))return true;
+                fire.mesh.removeFromParent();fire.mesh.material.dispose();
+                return false;
+            });
+            for(const [id,fire] of this.burning)if(doused(_w.copy(fire.subject.pos).add(_u.set(0,.8,0))))this.burning.delete(id);
+            for(const bolt of this.bolts)if(bolt.S.incendiary&&doused(bolt.p))bolt.done=true;
+        }
+        this.fireWindRings=this.fireWindRings.filter(ring=>ring.elapsed*ring.speed<ring.radius);
     }
 
     castImpulse(name,origin,direction,caster,mine) {
@@ -937,6 +968,7 @@ export class OpushkaSpells {
         this.stepLift(dt);
         this._lampStep();
         this._followStep(dt);
+        if(this.fireWindRings.length)this.stepFireWindRings(dt);
         this.cardilonLook?.update(dt);
         if(!this.featherfall&&!this.waterWalk&&!this.followLight)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {
