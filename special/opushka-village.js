@@ -1151,10 +1151,10 @@ export class OpushkaVillage {
         return base;
     }
 
-    blast(point, force, radius) {
+    blast(point, force, radius, visited, caster) {
         const alarm = new Set();
         for (const part of this.candidates(point.x-radius,point.x+radius,point.z-radius,point.z+radius)) {
-            if (part.broken) continue;
+            if (part.broken||visited?.has(part)) continue;
             const shape=part.wallUnit&&part.footprint;
             let distance=part.bounds.distanceToPoint(point);
             if(shape){
@@ -1169,8 +1169,10 @@ export class OpushkaVillage {
             const reach=masonry?radius*.58:radius;
             if(distance>=reach)continue;
             const share=1-distance/reach;
+            visited?.add(part);
             part.hp -= force*(masonry?share*share:share);
             if (part.hp <= 0) this.breakPiece(part, point);
+            if(caster&&!alarm.has(part.home.id))this.witnessDamage(point,part,caster);
             alarm.add(part.home.id);
         }
         for(const id of alarm)for (const part of this.byHome.get(id)||[]) {
@@ -1754,9 +1756,9 @@ export class OpushkaSettlements {
     }
     stripArmor(npc) { npc.town.stripArmor(npc); }
 
-    blast(p,power,radius) {
+    blast(p,power,radius,visited,caster) {
         const alarms=new Set();
-        for(const town of this.active)for(const id of town.blast(p,power,radius))alarms.add(id);
+        for(const town of this.active)for(const id of town.blast(p,power,radius,visited,caster))alarms.add(id);
         return alarms;
     }
 

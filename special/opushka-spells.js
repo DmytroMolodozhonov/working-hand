@@ -32,6 +32,7 @@ import { OpushkaWhirl } from './opushka-whirl.js';
 import { OpushkaDrawdown } from './opushka-drawdown.js';
 import { OpushkaFlasks } from './opushka-flasks.js';
 import { OpushkaCauldrons } from './opushka-cauldrons.js';
+import { OpushkaQuake } from './opushka-quake.js';
 import { isDrawdown } from '../src/game/Drawdown.js';
 import { WHIRL } from '../src/game/WhirlRules.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
@@ -95,6 +96,7 @@ export const SPELLS = {
     DrawdownMaxima: {ru:'Drawdown Maxima',kind:'utility'},
     CreateFlask: {ru:'Create a Flask',kind:'utility'},
     CreateCauldron: {ru:'Create a Cauldron',kind:'utility'},
+    Earthquake: {ru:'Earthquake',kind:'quake',hp:DAMAGE.Earthquake,push:3,toss:4,stun:1.5},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -180,6 +182,7 @@ export class OpushkaSpells {
         this.drawdown=new OpushkaDrawdown(this);
         this.flasks=new OpushkaFlasks(this);
         this.cauldrons=new OpushkaCauldrons(this);
+        this.quake=new OpushkaQuake(this,SPELLS);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -280,7 +283,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Attack'&&this.whirl?.mine)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -380,6 +383,11 @@ export class OpushkaSpells {
             return;
         }
         if(name==='Maxima'){this.castMaxima();return;}
+        if(S?.kind==='quake'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
+            else this.quake.cast(name);
+            return;
+        }
         if(water){this.castWaterball(name,boost);return;}
         if ((this.me.wandOut || this.api.wandHeld?.() === false) && !building && S.kind !== 'shield' && S.kind!=='fireFlower' && !(this.noHarm&&name==='Fireworks') && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
         if (this.api.knows?.(name) === false) { this.api.hud('Сначала изучите это заклинание со свитка'); return; }
@@ -1188,7 +1196,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         this.noteInvisibleAction(m.from);
@@ -1475,6 +1483,7 @@ export class OpushkaSpells {
         this.drawdown?.update(dt);
         this.flasks?.update(dt);
         this.cauldrons?.update(dt);
+        this.quake?.update(dt);
         this.whirl?.update(dt);
         this.fireworks?.update(dt);
         this.stepLift(dt);
@@ -2287,7 +2296,7 @@ export class OpushkaSpells {
         const sphere = this.shields.find((s) => s.by === this._myId() && s.sphere);
         if (sphere && !S.pierce && !o && !clash) return;
         if(S.confuse){this.applyAccentric({kind:'me'},by);return;}
-        let hp = o ? o.hp : S.hp || 0, push = o ? o.push : S.push || 0, up = o ? o.up : 0;
+        let hp = o ? o.hp : S.hp || 0, push = o ? o.push : S.push || 0, up = o ? o.up : S.toss || 0;
         if (S.stun) { me.stun = Math.max(me.stun, S.stun); this.api.hud('💫 Вас оглушили'); }
         if (S.freeze) { me.frozen = S.freeze; me.burn = S.burn; this.api.hud('❄️ Вы во льду'); this.sound('freeze', P.pos, 0.8); }
         if (S.lift) { P.grounded=false;P.vy=Math.max(P.vy,S.lift);me.stun=Math.max(me.stun,.55); }
@@ -2418,6 +2427,7 @@ export class OpushkaSpells {
         const throwIt = (sp, up) => { pg.ko = Math.max(pg.ko || 0, 0.01); pg.vel.set(dir.x * sp, up, dir.z * sp); pg.state = 'ko'; };
         if (S.kind === 'orb') { pg.hp -= BLAST.PEAK * S.power * k * 1.5; throwIt(10 * S.power * k + 3, 5 + 6 * k); pg.ko = 3; }
         else if (name === 'AvadaKedavra') { pg.hp = 0; }
+        else if(S.kind==='quake'){throwIt(S.push,S.toss);pg.ko=S.stun;pg.hp-=S.hp;}
         else if (S.stun) { throwIt(1, 0); pg.ko = 8; pg.hp -= S.hp; }
         else if (S.push) { throwIt(S.push * 0.9, 3 + S.push * 0.2); pg.ko = 2; pg.hp -= S.hp; }
         else if (S.freeze) { pg.frozen = S.freeze; pg.ko = S.freeze; throwIt(0, 0); pg.hp -= S.burn * S.freeze * 0.5; }
@@ -2701,6 +2711,14 @@ class Clods {
         scene.add(this.mesh); this.active = 0;
     }
     _put(i) { const s = this.s[i]; this.mesh.setMatrixAt(i, this._m.compose(s.p, s.q, this._sc.setScalar(s.size))); }
+    throwClod(p,v,color,size,life) {
+        const i=this.i=(this.i+1)%this.n,s=this.s[i];
+        s.p.copy(p);s.v.copy(v);s.size=size;s.live=life;s.rest=0;
+        s.w.set(rnd(-9,9),rnd(-9,9),rnd(-9,9));
+        this.mesh.setColorAt(i,(this._color||=new THREE.Color()).setHex(color));
+        this.mesh.instanceColor.needsUpdate=true;
+        this.active=this.n;
+    }
     burst(p, n, R) {
         for (let k = 0; k < n; k++) {
             const i = this.i = (this.i + 1) % this.n, s = this.s[i], a = Math.random() * Math.PI * 2, sp = rnd(2, 7) * Math.sqrt(R / 4);

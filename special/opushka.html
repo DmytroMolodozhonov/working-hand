@@ -200,7 +200,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:max=>inventory?.liquidateHeld(max),wandOwned:()=>!!inventory?.wandItem,liquidateGround,
-  pressTerrain,applySubsidence,inventory:()=>inventory,flaskSand,
+  pressTerrain,applySubsidence,quakeTerrain,pose:()=>zns.live()?zns.raw:null,inventory:()=>inventory,flaskSand,
   cauldronFloor:(x,z,y)=>bodyWorld.floor(x,z,y),
   cauldronBlocked:(point,r)=>!!village?.collisionBoxes(point.x-r,point.x+r,point.z-r,point.z+r).some(b=>b.maxY>point.y+.22&&b.minY<point.y+1.5),
   stripMe:()=>inventory?.stripArmor(),
@@ -2719,10 +2719,26 @@ function pressTerrain(name,point,pressure,radius,by){
   return heights;
 }
 
-function applySubsidence(edits,point,radius,by){
+function quakeTerrain(nodes,side,max,visited,by){
+  const edits=[];
+  const change=(point,delta)=>{
+    const key=sandNode(point.x,point.z);
+    if(key<0||Math.abs(point.x)>=620||Math.abs(point.z)>=620||visited.has(key)||waterAt(point.x,point.z)||HGT[key]<=MIN_LAYER+2)return;
+    const x=key%HM_N*HM_STEP-HM_HALF,z=Math.floor(key/HM_N)*HM_STEP-HM_HALF;
+    if(waterAt(x,z))return;
+    visited.add(key);
+    edits.push([key,Math.fround(Math.max(MIN_LAYER+2,HGT[key]+delta))]);
+  };
+  for(const node of nodes)change(node.at,-1);
+  if(max)for(const node of nodes)change(node.at.clone().addScaledVector(side,node.lane<0?-2:2),1);
+  if(edits.length)applySubsidence(edits,nodes[0].at,max?5:3,by,max);
+  return edits;
+}
+
+function applySubsidence(edits,point,radius,by,rise=false){
   if(!terrainMesh||!Array.isArray(edits)||edits.length>256)return;
   const changes=edits.filter(e=>Array.isArray(e)&&Number.isSafeInteger(e[0])&&e[0]>=HM_N+1&&e[0]<HGT.length-HM_N-1
-    &&Number.isFinite(e[1])&&e[1]<HGT[e[0]]&&e[1]>-1000);
+    &&Number.isFinite(e[1])&&(rise?e[1]!==HGT[e[0]]:e[1]<HGT[e[0]])&&e[1]>-1000);
   if(!changes.length)return;
   let i0=HM_N-1,i1=0,j0=HM_N-1,j1=0;
   for(const [key] of changes){

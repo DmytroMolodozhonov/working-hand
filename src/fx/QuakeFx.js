@@ -56,9 +56,9 @@ export class QuakeFx {
     }
 
     /** The crack lanes and forks (call once, before the first update). */
-    build(origin, dir, side, length, power) {
+    build(origin, dir, side, length, power, rng = Math.random) {
         this.origin = origin.clone(); this.dir = dir.clone(); this.side = side.clone(); this.length = length; this.power = power;
-        const big = power > 1, rng = Math.random;
+        const big = power > 1;
         const lanes = big ? [0, -2.2, 2.2] : [0];
         const crackMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
         const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -154,6 +154,24 @@ export class QuakeFx {
         r.on = true; r.t = 0; r.max = max; r.life = life; r.op = opacity;
         r.mat.color.setHex(color);
         r.mesh.position.set(x, y + 0.08, z); r.mesh.scale.setScalar(0.5); r.mesh.visible = true;
+    }
+
+    followTerrain() {
+        for(const line of this.lines){
+            const floor=line.geo.attributes.position,embers=line.gg.attributes.position;
+            for(const [i,node] of line.nodes.entries()){
+                node.p.y=this.ground(node.p.x,node.p.z)+.04;
+                for(let k=0;k<6;k++){
+                    const at=i*6+k;
+                    floor.setY(at,this.ground(floor.getX(at),floor.getZ(at))+.04+(k<2 ? 0 : k<4 ? .02 : .03));
+                }
+                for(let k=0;k<2;k++){
+                    const at=i*2+k;
+                    embers.setY(at,this.ground(embers.getX(at),embers.getZ(at))+.10);
+                }
+            }
+            floor.needsUpdate=true;embers.needsUpdate=true;
+        }
     }
 
     /** One puff of dust: the shared smoke pool, smaller than the raw numbers (a cube of 2–3 m filled the screen) and browner. */
@@ -254,7 +272,7 @@ export class QuakeFx {
         for (let i = 0; i < 16; i++) {
             const d = 1 + Math.random() * (this.length - 1);
             const p = _b.copy(this.origin).addScaledVector(this.dir, d);
-            this.this._puff(p.x + (Math.random() - 0.5) * 2, this.ground(p.x, p.z) + 0.3, p.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5), 1 + Math.random() * 1.6, (Math.random() - 0.5), DUST[i % DUST.length], 0.8 + Math.random() * 0.9, 1.4, { shrink: -0.35, spin: 0.8 });
+            this._puff(p.x + (Math.random() - 0.5) * 2, this.ground(p.x, p.z) + 0.3, p.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5), 1 + Math.random() * 1.6, (Math.random() - 0.5), DUST[i % DUST.length], 0.8 + Math.random() * 0.9, 1.4, { shrink: -0.35, spin: 0.8 });
         }
         this.onTremor?.(k, mid.clone());
     }

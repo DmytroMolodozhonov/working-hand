@@ -201,6 +201,7 @@ export class OpushkaNet {
         }
         if (m.t === 'cast' && m.from !== net.localId) { this.spells?.netCast(m); return; }
         if(m.t==='opcauldron'){this.spells?.cauldrons?.message(m,net);return;}
+        if(m.t==='opquake'){this.spells?.quake?.message(m,net);return;}
         if(m.t==='opcampfire'&&m.from&&m.from!==net.localId){
             const p=this.remotes.get(m.from)?.P.pos;
             if(p&&[m.o,m.d].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite))){
@@ -217,7 +218,7 @@ export class OpushkaNet {
         }
         if(net.isHost&&m.t==='opdrawdown-request'&&m.from){this.spells?.drawdown?.requested(m,m.from);return;}
         if(net.isClient&&m.from==='H'&&m.t==='opdrawdown'){this.spells?.drawdown?.receive(m);return;}
-        if(net.isClient&&m.from==='H'&&m.t==='opdrawdown-snapshot'){this.spells?.api.applySubsidence(m.edits);return;}
+        if(net.isClient&&m.from==='H'&&m.t==='opdrawdown-snapshot'){this.spells?.api.applySubsidence(m.edits,null,0,undefined,true);return;}
         if(m.t==='opfireworks'&&m.from&&m.from!==net.localId){
             const position=this.remotes.get(m.from)?.P.pos;
             if(position&&Array.isArray(m.o)&&m.o.length===3&&m.o.every(Number.isFinite)&&
