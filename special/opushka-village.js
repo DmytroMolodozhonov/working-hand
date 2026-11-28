@@ -152,6 +152,7 @@ export class OpushkaVillage {
             quilt: material(0x66765b), linen: material(0xcbb99f), wool: material(0x794d42),
             redWood: material(0xa95b40, wood), brick: material(0xb46550, stones),
             dark: material(0x323b34), brass: material(0xa27a45), joinery: material(0xd0c2a4, wood),
+            gateIron: new THREE.MeshStandardMaterial({color:0x515455,metalness:.74,roughness:.53}),
             banner: new THREE.MeshStandardMaterial({ color: 0x783240, roughness: .92, side: THREE.DoubleSide }),
             castleRock: material(0xb9ad96, rubble), castleDressed: material(0xc8c0a9, rubble),
             castleShadow: material(0x8d8679, rubble), marketCloth: material(0xc0a883),
@@ -340,16 +341,24 @@ export class OpushkaVillage {
         return home;
     }
 
-    door(home, x, z, half, height, stone, base = 0) {
+    door(home, x, z, half, height, stone, base = 0, reinforced = false) {
         const width=half*2-.065;
         const part=this.piece(home,'wood',x-half+.037,base+height*.5,z+.018,width,height-.09,.102,{vertical:true});
         part.mesh.geometry.translate(width*.5,0,0);
-        const railMat=this.materials[stone?'joinery':'beam'];
+        const railMat=this.materials[reinforced?'gateIron':stone?'joinery':'beam'];
         const rails=new THREE.Mesh(new THREE.BoxGeometry(width-.10,.09,.054),railMat);
         const lower=rails.clone();
         rails.position.set(width*.5,height*.32,.075);
         lower.position.set(width*.5,-height*.32,.075);
         part.mesh.add(rails,lower);
+        if(reinforced){
+            part.ironGuard=true;
+            part.hp=part.fullHp=2.9;
+            const stile=new THREE.Mesh(new THREE.BoxGeometry(.065,height-.18,.056),railMat);
+            for(const side of [.16,.84]){
+                const bar=stile.clone();bar.position.set(width*side,0,.075);part.mesh.add(bar);
+            }
+        }
         const latch=new THREE.Mesh(new THREE.TorusGeometry(.062,.017,7,18),this.materials.brass);
         latch.position.set(width-.14,-.12,.085);
         part.mesh.add(latch);
@@ -357,14 +366,14 @@ export class OpushkaVillage {
         part.bounds.setFromObject(part.mesh);
         part.precise=true;
         part.footprint=null;
-        this.doors.push({part,handle:latch,angle:0,goal:0,yaw:home.yaw||0,last:-Infinity});
+        this.doors.push({part,handle:latch,angle:0,goal:0,yaw:home.yaw||0,last:-Infinity,reinforced,strongLocked:reinforced});
     }
 
     toggleDoor(door, point) {
-        if(door.locked || door.part.broken || performance.now()-door.last<520)return false;
+        if(door.locked || door.strongLocked || door.part.broken || performance.now()-door.last<520)return false;
         const base=door.part.mesh.position;
         const outside=(point.z-base.z)*Math.cos(door.yaw)+(point.x-base.x)*Math.sin(door.yaw)>=0;
-        door.goal=door.goal?0:outside?1.43:-1.43;
+        door.goal=Math.abs(door.goal)>.4?0:outside?1.43:-1.43;
         door.last=performance.now();
         this.api.sound?.('door',base);
         return true;
@@ -372,7 +381,13 @@ export class OpushkaVillage {
 
     touchDoor(point) {
         for(const door of this.doors){
-            if(!door.part.broken&&door.handle.getWorldPosition(new V3()).distanceToSquared(point)<.29**2)return this.toggleDoor(door,point);
+            if(door.part.broken||door.handle.getWorldPosition(new V3()).distanceToSquared(point)>=.29**2)continue;
+            if(door.strongLocked&&performance.now()>(door.hintUntil||0)){
+                this.api.notify?.('Замок тронного зала открывается «Алохоморой Максима»');
+                this.api.sound?.('stoneHit',point);
+                door.hintUntil=performance.now()+2500;
+            }
+            return this.toggleDoor(door,point);
         }
         return false;
     }
@@ -409,13 +424,36 @@ export class OpushkaVillage {
         return moved;
     }
 
-    doorSpell(origin,direction,lock) {
+    doorSpell(origin,direction,lock,maxima=false,quiet=false,caster=null) {
         const door=this.findDoor(origin,direction,8.5);
         if(!door)return false;
+        if(!lock&&door.strongLocked&&!maxima){
+            if(door.locked){door.locked=false;return door;}
+            if(!quiet)this.api.notify?.('Замок тронного зала открывается «Алохоморой Максима»');
+            return false;
+        }
+        if(maxima&&!door.strongLocked&&!door.locked)return false;
         door.locked=lock;
         door.last=-Infinity;
-        if(lock){door.goal=0;return true;}
-        return door.goal!==0||this.toggleDoor(door,origin);
+        if(lock)door.goal=0;
+        else{
+            const forcing=door.strongLocked&&maxima;
+            if(maxima)door.strongLocked=false;
+            if(door.goal===0&&this.toggleDoor(door,origin)&&forcing)door.goal*=.22;
+            if(forcing&&caster)this.gateWitnesses(door,caster);
+        }
+        return door;
+    }
+
+    gateWitnesses(door,caster) {
+        const handle=door.handle.getWorldPosition(new V3());
+        for(const guard of this.people){
+            if(!guard.sword||guard.dead||guard.pos.distanceToSquared(handle)>16**2)continue;
+            const eye=guard.pos.clone().add(new V3(0,1.5,0)),wall=this.trace(eye,handle,0);
+            if(wall&&wall.part!==door.part)continue;
+            guard.alert=Math.max(guard.alert,18);
+            guard.caster=caster;
+        }
     }
 
     stoneHouse(plan,id) {
@@ -926,7 +964,7 @@ export class OpushkaVillage {
     snapshot(){
         return {
             parts:this.parts.filter(p=>p.broken||p.hp!==p.fullHp).map(p=>[p.key,p.broken?0:p.hp]),
-            doors:this.doors.filter(d=>d.goal||d.locked).map(d=>[d.part.key,d.goal,!!d.locked]),
+            doors:this.doors.filter(d=>d.goal||d.locked||d.reinforced&&!d.strongLocked).map(d=>[d.part.key,d.goal,!!d.locked,d.strongLocked]),
             lostWands:[...(this.lostWands||[])],
             sales:this.stalls.flatMap(s=>s.goods?.filter(o=>o.sold).map(o=>o.uid)||[]),
         };
@@ -935,7 +973,7 @@ export class OpushkaVillage {
     restore(state){
         if(!state)return;
         this.lostWands=new Map(state.lostWands||[]);
-        const parts=new Map(state.parts||[]),doors=new Map((state.doors||[]).map(([key,angle,locked])=>[key,{angle,locked}]));
+        const parts=new Map(state.parts||[]),doors=new Map((state.doors||[]).map(([key,angle,locked,strongLocked])=>[key,{angle,locked,strongLocked}]));
         for(const [key,panel] of this.wallPanels){
             const oldHp=parts.get(key);
             if(oldHp==null)continue;
@@ -957,6 +995,10 @@ export class OpushkaVillage {
             const entry=doors.get(door.part.key);
             if(!entry||door.part.broken)continue;
             door.angle=door.goal=Number.isFinite(entry.angle)?entry.angle:0;door.locked=entry.locked;
+            if(door.reinforced){
+                if(typeof entry.strongLocked==='boolean')door.strongLocked=entry.strongLocked;
+                else if(door.angle!==0)door.strongLocked=false;
+            }
             door.part.mesh.rotation.y=door.yaw+door.angle;
             door.part.mesh.updateMatrixWorld(true);
             door.part.bounds.setFromObject(door.part.mesh);
@@ -1075,6 +1117,7 @@ export class OpushkaVillage {
                     Math.max(0,Math.abs(dx*shape.s+dz*shape.c)-shape.hz));
             }
             if (distance >= radius) continue;
+            if(part.ironGuard&&force<=2.4){this.api.sound?.('stoneHit',part.mesh.position);continue;}
             const masonry=part.material.startsWith('castle');
             const reach=masonry?radius*.58:radius;
             if(distance>=reach)continue;
@@ -1537,7 +1580,10 @@ export class OpushkaSettlements {
         for(const town of this.active)if(town.impulseDoors(p,r))moved=true;
         return moved;
     }
-    doorSpell(p,d,lock) { return this.active.some(t=>t.doorSpell(p,d,lock)); }
+    doorSpell(p,d,lock,maxima,quiet,caster) {
+        for(const town of this.active){const door=town.doorSpell(p,d,lock,maxima,quiet,caster);if(door)return door;}
+        return false;
+    }
     pay(item,p) { return this.active.some(t=>t.pay(item,p)); }
     bodyBlocked(fromX,fromZ,x,y,z,height) {
         return this.active.some(town=>town.people.some(person=>blocksBody(fromX,fromZ,x,y,z,person,height)));

@@ -94,6 +94,7 @@ export const SPELLS = {
     Draw: { ru: 'Lightning Writing', kind: 'utility' },
     Accio: { ru: 'Акцио', kind: 'utility' },
     Alohomora: { ru: 'Алохомора', kind: 'utility' },
+    AlohomoraMaxima: { ru:'Алохомора Максима', kind:'utility' },
     Lock: { ru: 'Lock', kind: 'utility' },
     Featherfall: { ru:'Featherfall', kind:'utility' },
     WaterWalk: { ru:'Aquambula', kind:'utility' },
@@ -247,6 +248,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Maxima'&&this.waterball?.state)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
+        if(!final&&spoken==='Alohomora')return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -726,7 +728,7 @@ export class OpushkaSpells {
     }
 
     _utility(name,o,d) {
-        if(name==='Alohomora'||name==='Lock')return this.api.village?.()?.doorSpell(o,d,name==='Lock')||false;
+        if(name==='Alohomora'||name==='AlohomoraMaxima'||name==='Lock')return this.openLock(name,o,d,this._myId(),true);
         if(name==='Accio')return this.api.callItem?.(o,d)||false;
         if(name==='Invisibility')return this.startInvisibility(o,d);
         if(name==='WaterWalk')return this.startWaterWalk(d);
@@ -777,6 +779,15 @@ export class OpushkaSpells {
         point.y=y;
         if(!this.flourish?.start(point))return false;
         this.api.net()?.send({t:'opflourish',p:point.toArray().map(r3)},true);
+        return true;
+    }
+
+    openLock(name,o,d,by,mine) {
+        const town=this.api.village?.();
+        const door=town?.doorSpell(o,d,name==='Lock',name==='AlohomoraMaxima',!mine,by);
+        if(!door)return false;
+        this.flash(door.handle.getWorldPosition(new V3()),0xe7b45d,.75,.16);
+        if(mine)this.api.net()?.send({t:'oplock',n:name,o:o.toArray().map(r3),d:d.toArray().map(r4)},true);
         return true;
     }
 

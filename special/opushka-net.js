@@ -197,6 +197,14 @@ export class OpushkaNet {
             return;
         }
         if (m.t === 'cast' && m.from !== net.localId) { this.spells?.netCast(m); return; }
+        if(m.t==='oplock'&&m.from&&m.from!==net.localId){
+            const remote=this.remotes.get(m.from);
+            if(!remote?.target||!['Alohomora','AlohomoraMaxima','Lock'].includes(m.n)||
+                ![m.o,m.d].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)))return;
+            const o=new this.api.THREE.Vector3(...m.o),d=new this.api.THREE.Vector3(...m.d);
+            if(o.distanceToSquared(remote.P.pos)<4**2&&Math.abs(d.lengthSq()-1)<.02)this.spells?.openLock(m.n,o,d,m.from,false);
+            return;
+        }
         if(m.t==='opvacuum-stop'&&m.from){this.spells?.douseSprays.delete(m.from);return;}
         if(m.t==='opcaligo-stop'&&m.from){this.spells?.darkFog?.stopBy(m.from);return;}
         if(m.t==='opcaligo'&&m.from&&m.from!==net.localId){

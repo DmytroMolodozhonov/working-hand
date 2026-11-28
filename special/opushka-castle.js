@@ -238,7 +238,7 @@ export function buildOpushkaCastle(site, plan, id) {
     const entryX=keepX-.38,entryZ=keepZ+keepD/2;
     const entrance=add(rough,entryX,base+9.0,entryZ,5.76,12.2,1.65,{supports:keepSupports.slice(-2)});
     for(const s of [-1,1])pier(entryX+s*1.45,entryZ,1.10,1.78,base,base+3.1);
-    site.door(home,entryX,entryZ,1.0,2.91,true,base);
+    site.door(home,entryX,entryZ,1.0,2.91,true,base,true);
     add(archMat,keepX,base+14.1,keepZ,keepW+.58,.45,keepD+.44,{supports:[entrance,...keepSupports],solid:false});
     for(let i=-3;i<=3;i++)for(const s of [-1,1]){
         add(rough,keepX+i*2.45,top+.42,keepZ+s*keepD/2,1.35,1,.93,{supports:[entrance,...keepSupports]});
