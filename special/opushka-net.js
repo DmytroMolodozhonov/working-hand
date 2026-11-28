@@ -106,8 +106,11 @@ export class OpushkaNet {
         const now = performance.now();
         for (const R of this.remotes.values()) {
             if (!R.target) continue;
-            this._others.push(R.P.pos);
+            const hidden=!!(R.st&64)&&!R.dead;
+            R.tag.visible=!hidden;
+            if(!hidden)this._others.push(R.P.pos);
             if (!R.rig) continue;
+            R.rig.holder.visible=!hidden;
             const T = R.target, P = R.P, k = 1 - Math.exp(-dt * 12), stale = now - R.last > 3000;
             if(stale){R.followLight=null;R.waterBall=null;}
             if (!stale) { // (toward his newest place, carried on by his speed for the time it took to come)
@@ -142,7 +145,7 @@ export class OpushkaNet {
                     }
                 }
             }
-            this.spells?.friendIce(R, !!(R.st & 2));
+            this.spells?.friendIce(R, !hidden&&!!(R.st & 2));
             R.tag.position.set(P.pos.x, P.pos.y + 2.12, P.pos.z);
         }
     }
@@ -312,6 +315,7 @@ export class OpushkaNet {
         const R = this.remotes.get(id);
         if (!R) return;
         this.remotes.delete(id);
+        this.spells?.invisibleClues.delete(id);
         R.tag.removeFromParent(); R.tag.material.map?.dispose(); R.tag.material.dispose(); R.ice?.removeFromParent();
         if (R.rig) {
             R.rig.holder.removeFromParent();

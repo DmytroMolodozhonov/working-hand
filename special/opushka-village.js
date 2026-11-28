@@ -1376,7 +1376,7 @@ export class OpushkaVillage {
             }
             const target = person.alert && this.api.body(person.caster);
             let enemy=target&&!this.api.hiddenByDust?.(pos,target)?target:null;
-            if(enemy&&this.api.caligoClue)enemy=this.api.caligoClue(person.caster,enemy);
+            if(enemy&&this.api.combatClue)enemy=this.api.combatClue(person.caster,enemy,profile.role==='king');
             const visible=enemy&&enemy===target;
             const distance = enemy ? enemy.distanceTo(pos) : Infinity;
             person.talking = Math.max(0, (person.talking || 0) - dt);

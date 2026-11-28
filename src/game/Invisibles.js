@@ -80,7 +80,15 @@ export function ghostify(root, alpha = GHOST.ALPHA) {
         if (!o.material) return;
         const one = (m) => {
             let c = clones.get(m);
-            if (!c) { c = m.clone(); c.transparent = true; c.depthWrite = false; c.userData.base = m.opacity ?? 1; clones.set(m, c); }
+            if (!c) {
+                c = m.clone();
+                c.onBeforeCompile = m.onBeforeCompile;
+                c.customProgramCacheKey = m.customProgramCacheKey;
+                c.transparent = true;
+                c.depthWrite = false;
+                c.userData.base = m.opacity ?? 1;
+                clones.set(m, c);
+            }
             return c;
         };
         const orig = o.material;

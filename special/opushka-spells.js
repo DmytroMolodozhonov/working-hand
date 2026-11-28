@@ -51,6 +51,8 @@ import { OpushkaFlourish } from './opushka-flourish.js';
 import { OpushkaWaterball } from './opushka-waterball.js';
 import { DarkFog } from '../src/game/DarkFog.js';
 import { FOG, insideFog } from '../src/game/DarkFogRules.js';
+import { INVIS, cluePos } from '../src/game/Invisibility.js';
+import { ghostify } from '../src/game/Invisibles.js';
 import { FLOURISH } from '../src/game/Flourish.js';
 import { spellPhrase, afterCast, lateInSpeech, bodyNoise, soundTrust, ownVoiceEcho, TRUSTED_FAR } from '../src/audio/SpellPhrase.js';
 
@@ -69,6 +71,7 @@ export const SPELLS = {
     Sands: {ru:'Даст', kind:'bolt',speed:13,color:0xd2b48c,core:0xfff1cf,size:.041,slow:true},
     EarthDust: {ru:'Earth Veil',kind:'earthVeil'},
     Caligo: {ru:'Caligo',kind:'darkFog'},
+    Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
     AvadaKedavra: { ru: 'Авада Кедавра', kind: 'bolt', speed: 12, color: 0x1f8a2a, core: 0x9dff3a, size: 0.06, hp: DAMAGE.AvadaKedavra, pierce: true, life: 2.6 },
@@ -132,6 +135,8 @@ export class OpushkaSpells {
         this.shields = [];   // {by, pos, dir, sphere, t, life, mesh}
         this.douseSprays=new Map();
         this.earthVeils=[];
+        this.invisible=false;
+        this.invisibleClues=new Map();
         this.clods = null;
         this.me = { hp: HERO.HP, stun: 0, frozen: 0, burn: 0, dead: 0, fall: 0, wandOut: null, knock: new V3() };
         this._seq = 0;
@@ -393,6 +398,7 @@ export class OpushkaSpells {
             const success=S.kind==='light'?this._lightSpell(name,o,d):this._utility(name,o,d);
             if(success){
                 if(!this.noHarm)this.mana-=cost;
+                if(name!=='Invisibility')this.noteInvisibleAction(this._myId());
                 if(name!=='Featherfall'&&name!=='WaterWalk')this._succeeded(name);
                 this.sound(name==='Featherfall'?'gust':name==='WaterWalk'?'splash':'cast',o,.45);
                 this.api.hud('«'+S.ru+'»');
@@ -409,6 +415,7 @@ export class OpushkaSpells {
         if (!this.noHarm) this.mana -= cost;
         const id = this.api.net()?.localId || 'me';
         const castId = id + ':' + (++this._seq);
+        this.noteInvisibleAction(id);
         this.api.hud(`🪄 «${S.ru}»`);
         this._spawn(name,o,d,id,castId,true,reach);
         if (name !== 'Inferno') this.api.net()?.send({ t: 'cast', n: name, o: [o.x, o.y, o.z].map(r3), d: [d.x, d.y, d.z].map(r4), id: castId, ...(reach===undefined?{}:{reach:r3(reach)}) }, true);
@@ -721,6 +728,7 @@ export class OpushkaSpells {
     _utility(name,o,d) {
         if(name==='Alohomora'||name==='Lock')return this.api.village?.()?.doorSpell(o,d,name==='Lock')||false;
         if(name==='Accio')return this.api.callItem?.(o,d)||false;
+        if(name==='Invisibility')return this.startInvisibility(o,d);
         if(name==='WaterWalk')return this.startWaterWalk(d);
         if(name==='Featherfall')return this.startFeatherfall(d);
         if(name==='Flourish')return this.castFlourish(o,d);
@@ -743,6 +751,7 @@ export class OpushkaSpells {
             return this.api.standSpell?.()||false;
         }
         if(name==='Stop'){
+            this.stopInvisibility();
             this.featherfall=false;
             this.waterWalk=null;
             this.waterball?.drop();
@@ -779,6 +788,7 @@ export class OpushkaSpells {
         const hit=this._worldHit(o,far,0),point=hit?.p||o.clone().addScaledVector(d,40);
         if(!hit)point.y=this.api.groundH(point.x,point.z);
         const back=o.clone().sub(point),id=this._myId();
+        this.noteInvisibleAction(id);
         this.darkFog.fire(point,back,id);
         this.api.net()?.send({t:'opcaligo',p:point.toArray().map(r3),back:back.toArray().map(r3)},true);
         this._caligoAt=now;
@@ -792,6 +802,60 @@ export class OpushkaSpells {
         const seen=this.darkFog?.aiPos(id,point);
         if(seen===undefined||seen===point)return point;
         return seen?new V3(seen.x,seen.y,seen.z):null;
+    }
+
+    startInvisibility(o,d) {
+        if(this.invisible){this.api.hud('Вы уже невидимы. «Стоп» снимет заклинание');return false;}
+        const chest=this.api.player().pos.clone().add(new V3(0,1.13,0));
+        if(!pointsUp(d)&&!pointsAtSelf(o,d,chest)){
+            this.api.hud('Направьте палочку вверх или на себя');return false;
+        }
+        this.invisible=true;
+        this.fadeInvisibleBody();
+        return true;
+    }
+
+    fadeInvisibleBody() {
+        const parts=this.api.invisibleAppearance?.()||[this.api.charRoot?.()];
+        if(this.invisibleParts&&parts.length===this.invisibleParts.length&&parts.every((part,i)=>part===this.invisibleParts[i]))return;
+        this.invisibleGhost?.restore();
+        this.invisibleParts=parts;
+        this.invisibleGhost=ghostify(parts[0],INVIS.SELF_OPACITY);
+    }
+
+    stopInvisibility() {
+        if(!this.invisible)return;
+        this.invisible=false;
+        this.invisibleParts=null;
+        this.invisibleGhost?.restore();
+        this.invisibleGhost=null;
+        this.invisibleClues.delete(this._myId());
+    }
+
+    hiddenPlayer(id) {
+        return id===this._myId() || id==='me' ? this.invisible : !!(this.api.remotes?.().get(id)?.st&64);
+    }
+
+    noteInvisibleAction(id) {
+        if(!this.hiddenPlayer(id))return;
+        const point=this._bodyOf(id);
+        if(!point)return;
+        const angle=rnd(0,Math.PI*2),radius=rnd(0,INVIS.CLUE_NOISE);
+        this.invisibleClues.set(id,{pos:point.clone().add(new V3(Math.sin(angle)*radius,0,Math.cos(angle)*radius)),
+            until:performance.now()+INVIS.CLUE_T*1000});
+    }
+
+    combatClue(id,point,boss) {
+        if(boss)return point;
+        const fog=this.caligoClue(id,point);
+        return fog!==point?fog:cluePos(this.hiddenPlayer(id),point,this.invisibleClues.get(id),performance.now());
+    }
+
+    stepInvisibility(dt) {
+        if(this.me.dead){this.stopInvisibility();return;}
+        if(!this.noHarm)this.mana=Math.max(0,this.mana-INVIS.DRAIN*dt);
+        if(!this.noHarm&&this.mana<=0){this.stopInvisibility();this.api.hud('Мана кончилась — вас снова видно');return;}
+        this.fadeInvisibleBody();
     }
 
     stepCaligo(dt) {
@@ -815,6 +879,7 @@ export class OpushkaSpells {
             return;
         }
         if(name==='Waterball'&&boost)ball.grow();
+        this.noteInvisibleAction(this._myId());
         if(!this.noHarm)this.mana-=cost;
         if(name==='Waterball'||name==='WaterForming')this._succeeded(name);
         this.sound(name==='Ice'?'ice':'splash',ball.state?.pos||this.api.player().pos,.42);
@@ -1009,6 +1074,7 @@ export class OpushkaSpells {
         if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
+        this.noteInvisibleAction(m.from);
         this._spawn(m.n,o,d,m.from,m.id,false,Number.isFinite(m.reach)?clamp(m.reach,0,DUEL_RANGE.MAX*.52):undefined);
     }
 
@@ -1214,7 +1280,9 @@ export class OpushkaSpells {
         if(this.earthVeils.length)this.stepEarthVeils(dt);
         if(this.darkFog?.fogs.length||this.darkFog?.points?.visible||this.caligoDarkness>.001)this.stepCaligo(dt);
         this.cardilonLook?.update(dt);
-        if(!this.featherfall&&!this.waterWalk&&!this.followLight)this.mana=Math.min(this.maxMana,this.mana+dt);
+        const wasInvisible=this.invisible;
+        if(wasInvisible)this.stepInvisibility(dt);
+        if(!this.featherfall&&!this.waterWalk&&!this.followLight&&!wasInvisible)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {
             sh.t += dt; this._placeShield(sh); sh.mesh.material.uniforms.uTime.value = this.api.U.uTime.value;
             const fade = Math.min(1, sh.t * 6) * (1 - clamp((sh.t - sh.life + 0.6) / 0.6, 0, 1));
@@ -1949,7 +2017,7 @@ export class OpushkaSpells {
     }
 
     /** What my state is for the others (in my pose): fallen, frozen, the wand out, dead. */
-    stateBits() { const m = this.me; return (m.fall > 0.5 ? 1 : 0) | (m.frozen > 0 ? 2 : 0) | (m.wandOut ? 4 : 0) | (m.dead ? 8 : 0) | (this.api.wandHeld?.() === false && !m.wandOut ? 16 : 0) | (this.api.wandHand?.() === 'L' ? 32 : 0); }
+    stateBits() { const m = this.me; return (m.fall > 0.5 ? 1 : 0) | (m.frozen > 0 ? 2 : 0) | (m.wandOut ? 4 : 0) | (m.dead ? 8 : 0) | (this.api.wandHeld?.() === false && !m.wandOut ? 16 : 0) | (this.api.wandHand?.() === 'L' ? 32 : 0) | (this.invisible&&!m.dead ? 64 : 0); }
 
     // ----------------------------------------------------------------------------------------------- the pigs (the host decides)
     _pigHit(i, name, dir, k) {

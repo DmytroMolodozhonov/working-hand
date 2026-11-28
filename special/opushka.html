@@ -171,7 +171,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,
@@ -194,6 +194,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   airGust:(...args)=>airFx.gust(...args),blowItems:push=>inventory?.blowLoose(push),
   fallResident:(state,dir,force)=>tipAvatar(state.rig,state,dir,force),liftFloor:(x,z,y)=>bodyWorld.floor(x,z,y),
   flourishFloor,
+  invisibleAppearance:()=>[charRoot,charCustom?.wrap,inventory?.held.L?.model,inventory?.held.R?.model],
   knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   stripMe:()=>inventory?.stripArmor(),
@@ -2576,7 +2577,7 @@ function makeTown(site,starter){
       }
       spells.sound('hit',knight.pos,.56,0xcdd6db);
     },
-    hiddenByDust:(from,to)=>spells.hiddenByEarthVeil(from,to),caligoClue:(id,pos)=>spells.caligoClue(id,pos),
+    hiddenByDust:(from,to)=>spells.hiddenByEarthVeil(from,to),combatClue:(id,pos,boss)=>spells.combatClue(id,pos,boss),
     mergeGeometries,fall:tipAvatar,stepLimp:(rig,dt,state)=>stepLimp(rig,bodyWorld,dt,state),
     recover:(rig,state)=>recoverLimp(rig,bodyWorld,state)},origin,site);
   if(starter&&!savedState)town.putTestGear(inventory);
@@ -2900,7 +2901,7 @@ function updatePigs(dt){
   if(!pigShared)return;dt=Math.min(dt,0.05);if(dt<=0)return;const t=U.uTime.value;const pp=player.pos;
   for(const pg of pigs){
     tickSlow(pg,dt);
-    const g=groundH(pg.pos.x,pg.pos.z);let dPlayer=Math.hypot(pg.pos.x-pp.x,pg.pos.z-pp.z);for(const o of mpNet.others())dPlayer=Math.min(dPlayer,Math.hypot(pg.pos.x-o.x,pg.pos.z-o.z)); // (a friend frightens a pig as I do)
+    const g=groundH(pg.pos.x,pg.pos.z);let dPlayer=spells.invisible?Infinity:Math.hypot(pg.pos.x-pp.x,pg.pos.z-pp.z);for(const o of mpNet.others())dPlayer=Math.min(dPlayer,Math.hypot(pg.pos.x-o.x,pg.pos.z-o.z)); // (a friend frightens a pig as I do)
     pg.stateT-=dt;let flap=0;
     if(pg.levitated){pg.walk=0;}else if(pg.ko>0&&!pg.net){flap=koPig(pg,dt);}else if(pg.net){flap=netPig(pg,dt);}else if(pg.state==='fly'||pg.state==='land'||pg.state==='takeoff'){
       if(pg.state==='takeoff'){pg.vel.y+=9*dt;if(pg.pos.y>g+3){pg.state='fly';pickFlyTarget(pg);}}
