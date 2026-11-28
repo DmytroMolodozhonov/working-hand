@@ -199,6 +199,15 @@ export class OpushkaNet {
             this.spells?.drawing?.receive(m.from,m.color,m.points,remote?.target?remote.P.pos:null);
             return;
         }
+        if(m.t==='opflourish'&&m.from&&m.from!==net.localId){
+            const remote=this.remotes.get(m.from);
+            if(!remote?.target||!Array.isArray(m.p)||m.p.length!==3||!m.p.every(Number.isFinite))return;
+            const point=new this.api.THREE.Vector3(...m.p);
+            if(point.distanceToSquared(remote.P.pos)<23**2&&this.spells?.api.flourishFloor?.(point.x,point.z,point.y)!=null){
+                this.spells.flourish?.start(point);
+            }
+            return;
+        }
         if (net.isClient && m.from === 'H' && m.t === 'opclash') { this.spells?.netClash(m); return; }
         if (net.isClient && m.from === 'H' && m.t === 'opimpact' && m.who === net.localId && Array.isArray(m.dir) && m.dir.every(Number.isFinite)) {
             this.spells?.hurtMe(m.spell, new this.api.THREE.Vector3(...m.dir), m.by);

@@ -152,6 +152,7 @@ import { fallEntry, playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { STACK } from '../src/game/Inventory.js';
 import { BLOCK } from '../src/world/Terrain.js';
 import { scrollKey, teachKey } from '../src/game/SpellBook.js';
+import { caveSediment } from './opushka-flourish.js';
 import { loadWorld, newWorldId, putWorld } from '../src/game/WorldSave.js';
 import { geography, heightTriangle, markShoreSand, SHORE_SAND, OPUSHKA_SEED, OpushkaCaves, WATER_KIND, CAVE_TILE } from './opushka-world.js';
 import { OpushkaMap } from './opushka-map.js';
@@ -170,7 +171,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,
@@ -192,6 +193,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   },
   airGust:(...args)=>airFx.gust(...args),blowItems:push=>inventory?.blowLoose(push),
   fallResident:(state,dir,force)=>tipAvatar(state.rig,state,dir,force),liftFloor:(x,z,y)=>bodyWorld.floor(x,z,y),
+  flourishFloor,
   knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   stripMe:()=>inventory?.stripArmor(),
@@ -336,6 +338,15 @@ let sandRequest=null,sandSequence=0;
 function sandNode(x,z){
   const i=Math.round((x+HM_HALF)/HM_STEP),j=Math.round((z+HM_HALF)/HM_STEP);
   return i>=0&&i<HM_N&&j>=0&&j<HM_N?j*HM_N+i:-1;
+}
+function flourishFloor(x,z,hint){
+  const top=groundH(x,z),y=caves.floor(x,z,hint+.39),depth=top-y;
+  if(Math.abs(y-hint)>.95||surfaceDensity(x,y+.24,z)>0||y<.03&&waterAt(x,z))return null;
+  if(depth>.45){if(!caveSediment(x,z))return null;}
+  else if(y>56||townPath(x,z)||SAND[sandNode(x,z)]||
+    Math.max(Math.abs(groundH(x+.38,z)-groundH(x-.38,z)),Math.abs(groundH(x,z+.38)-groundH(x,z-.38)))>.58)return null;
+  if(village?.collisionBoxes(x,x,z,z).some(b=>b.maxY>y+.02&&b.minY<y+.45))return null;
+  return y;
 }
 function sandTarget(o,d){
   const hit=spells._worldHit(o,o.clone().addScaledVector(d,10.4),0);
@@ -981,6 +992,9 @@ async function buildTerrain(texF,texM){
         gAlb=mix(gAlb,sandColor*(0.86+grain*0.26)*mix(0.67,1.,smoothstep(-0.12,0.65,vWP.y)),sand);
         gNrm*=1.-sand*0.8;
         gAlb=mix(gAlb,stratum*(0.72+small*0.62),cave);
+        float sediment=sin(p.x*.34+p.y*.22)+sin(p.y*.43-p.x*.13);
+        float caveDirt=smoothstep(.06,.20,sediment)*smoothstep(.6,.83,vWN.y)*smoothstep(.40,.65,depth);
+        gAlb=mix(gAlb,vec3(.127,.087,.055)*(.68+small*.65),caveDirt);
         gAlb=mix(gAlb,vec3(0.45,0.46,0.46)*(0.78+small*0.25),smoothstep(52.,72.,vWP.y+fb*6.)*smoothstep(0.52,0.87,vWN.y)*(1.-cave)*0.82);
         gOcc=(1.-hm.g*0.78*(1.-far))*(1.-far*0.4)*mix(1.,0.18,smoothstep(1.0,12.,depth));
       }`,
@@ -2603,6 +2617,7 @@ function updateCharacter(dt,speed){
  *  mesh (its normals too) and the texture the grass and the ground's shading read — only the few rows that changed are sent to the video card. */
 function dentGround(x,z,r,d,y=Infinity, rim=true){
   if(!terrainMesh||Math.abs(x)>620||Math.abs(z)>620||y<groundH(x,z)-1.1)return;
+  spells.flourish?.terrainChanged(x,z,r,groundH(x,z));
   const R=r*1.6,i0=Math.max(1,Math.floor((x-R+HM_HALF)/HM_STEP)),i1=Math.min(HM_N-2,Math.ceil((x+R+HM_HALF)/HM_STEP));
   const j0=Math.max(1,Math.floor((z-R+HM_HALF)/HM_STEP)),j1=Math.min(HM_N-2,Math.ceil((z+R+HM_HALF)/HM_STEP));
   for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const px=-HM_HALF+i*HM_STEP,pz=-HM_HALF+j*HM_STEP,q=Math.hypot(px-x,pz-z)/r;
@@ -3034,6 +3049,7 @@ function sceneSnapshot(){
     tod:todKey,quality:qKey,gear:inventory.snapshot(),learned:[...learnedScrolls], terrain:[...terrainEdits],
     sand:Array.from(harvestedSand,k=>[k,SAND[k]]),fell:FELL.subarray(0,TN).reduce((out,value,i)=>{if(value)out.push(i);return out;},[]),
     cave:{opened:[...caveLoot.opened.values()],taken:[...caveLoot.taken]},
+    flourish:spells.flourish?.snapshot(),
     towns:{...savedState?.towns,...Object.fromEntries(village.active.map(town=>[town.id,town.snapshot()]))},
   }};
 }
@@ -3154,7 +3170,7 @@ async function init(){
     }
     prog(0.95,'Компиляция шейдеров');await nextFrame();
     updateGrass(camera.position);updateTrees();updateShadow();
-    buildStumps();spells.init();renderer.compile(scene,camera);renderFrame();
+    buildStumps();spells.init();spells.flourish.restore(savedState?.flourish);renderer.compile(scene,camera);renderFrame();
     mpNet.start();
     prog(1,'Готово');$('#status').textContent='Лес готов. Нажми, чтобы войти.';$('#go').disabled=false;started=true;window.__ready=true;
     if(saveRecord){

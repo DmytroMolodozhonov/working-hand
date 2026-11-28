@@ -46,6 +46,8 @@ import { fromGame, soundingLine } from '../src/audio/GameVoices.js';
 import { cardilonCost } from '../src/game/CardilonRules.js';
 import { CardilonLook } from '../src/fx/CardilonLook.js';
 import { OpushkaDrawing } from './opushka-drawing.js';
+import { OpushkaFlourish } from './opushka-flourish.js';
+import { FLOURISH } from '../src/game/Flourish.js';
 import { spellPhrase, afterCast, lateInSpeech, bodyNoise, soundTrust, ownVoiceEcho, TRUSTED_FAR } from '../src/audio/SpellPhrase.js';
 
 const V3 = THREE.Vector3;
@@ -92,6 +94,7 @@ export const SPELLS = {
     SuitUp: { ru:'Suit Up', kind:'utility' },
     Disarmor: { ru:'Дизармор', kind:'bolt', speed:14, color:0xe88159,core:0xffd4ab,size:.047, push:6,strip:true,life:2.1 },
     Fireworks: { ru:'Фейерверк', kind:'utility' },
+    Flourish: { ru:'Flourish', kind:'utility' },
     Fire: { ru:'Fire', kind:'utility' },
     Firefighting: { ru:'Firefighting', kind:'utility' },
     Cardilon: { ru:'Кардилон', kind:'utility' },
@@ -130,6 +133,7 @@ export class OpushkaSpells {
     init() {
         const { scene, U } = this.api;
         this.cardilonLook=new CardilonLook({scene});
+        if(this.api.flourishFloor)this.flourish=new OpushkaFlourish(scene,this.api.flourishFloor);
         this.drawing=new OpushkaDrawing(scene,()=>{
             if(this.me.dead||this.me.wandOut||this.api.wandHeld?.()===false)return null;
             const hand=this.api.wandHand?.()||'R',wand=this.api.rig()?.fingers?.[hand]?.wand;
@@ -215,7 +219,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw')) return;
+        if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
         this.cast(spoken);
@@ -687,6 +691,7 @@ export class OpushkaSpells {
         if(name==='Accio')return this.api.callItem?.(o,d)||false;
         if(name==='WaterWalk')return this.startWaterWalk(d);
         if(name==='Featherfall')return this.startFeatherfall(d);
+        if(name==='Flourish')return this.castFlourish(o,d);
         if(name==='Up')return this.api.up?.()||false;
         if(name==='SuitUp')return this.api.suitUp?.()||false;
         if(name==='Fire')return this._campfire(o,d);
@@ -716,6 +721,20 @@ export class OpushkaSpells {
             return true;
         }
         return false;
+    }
+
+    castFlourish(o,d) {
+        const hit=this._worldHit(o,o.clone().addScaledVector(d,FLOURISH.REACH*.6),0,true);
+        if(hit?.kind!=='ground'||hit.n.y<.58){
+            this.api.hud('Направьте палочку на землю или траву');
+            return false;
+        }
+        const point=hit.p,y=this.api.flourishFloor?.(point.x,point.z,point.y);
+        if(y==null){this.api.hud('На этой поверхности трава не вырастет');return false;}
+        point.y=y;
+        if(!this.flourish?.start(point))return false;
+        this.api.net()?.send({t:'opflourish',p:point.toArray().map(r3)},true);
+        return true;
     }
 
     _cardilon() {
@@ -982,6 +1001,7 @@ export class OpushkaSpells {
         this._lampStep();
         this._followStep(dt);
         this.drawing?.update(dt);
+        this.flourish?.update(dt);
         if(this.fireWindRings.length)this.stepFireWindRings(dt);
         this.cardilonLook?.update(dt);
         if(!this.featherfall&&!this.waterWalk&&!this.followLight)this.mana=Math.min(this.maxMana,this.mana+dt);
