@@ -47,8 +47,15 @@ export class OpushkaAirBubble {
         }
         if(this.api.armsLive()){
             const left=S.waterGrip('L')?.relative,right=S.waterGrip('R')?.relative;
-            const head=new Vector3(0,P.crouch?1.25:HEAD,0);
-            if(!left||!right||left.distanceTo(head)>.69||right.distanceTo(head)>.69){
+            const head=P.crouch?1.25:HEAD;
+            if(name==='AirBubbleMaxima'){
+                const shoulder=P.crouch?1.02:1.3;
+                const sideways=hand=>Math.abs(hand.y-shoulder)<.26&&Math.abs(hand.z)<.35;
+                if(!left||!right||left.x*right.x>=0||Math.abs(left.x-right.x)<1.15||!sideways(left)||!sideways(right)){
+                    this.api.hud('Разведите руки в стороны, как буква T');return;
+                }
+            }else if(!left||!right||Math.hypot(left.x,left.y-head,left.z)>.69||
+                Math.hypot(right.x,right.y-head,right.z)>.69){
                 this.api.hud('Поднесите обе руки к голове');return;
             }
         }
@@ -68,7 +75,7 @@ export class OpushkaAirBubble {
 
     message(m,net) {
         const S=this.spells,life=Object.hasOwn(AIR_BUBBLE,m.name)?AIR_BUBBLE[m.name]:0;
-        if(net.isHost&&m.mode==='ask'&&m.from&&m.name==='AirBubble'&&Number.isSafeInteger(m.id)){
+        if(net.isHost&&m.mode==='ask'&&m.from&&life&&Number.isSafeInteger(m.id)){
             const existing=this.bubbles.get(m.from);
             if(existing?.id===m.id){
                 net.sendTo(m.from,{t:'opair',mode:'bubble',from:'H',who:m.from,name:existing.name,left:existing.left,id:m.id});
@@ -145,9 +152,11 @@ export class OpushkaAirBubble {
             bubble.mesh.visible=!!body;
             if(!body)continue;
             const crouch=who===me?P.crouch:this.api.remotes().get(who)?.P.crouch;
-            bubble.mesh.position.copy(body).addScaledVector(_up,crouch?1.18:HEAD);
+            const max=bubble.name==='AirBubbleMaxima';
+            const height=max ? .91 : crouch ? 1.18 : HEAD;
+            bubble.mesh.position.copy(body).addScaledVector(_up,height);
             const age=bubble.age+=dt;
-            bubble.mesh.scale.setScalar(.60*Math.min(1,age*4)*(1+.021*Math.sin(age*3)));
+            bubble.mesh.scale.setScalar((max?1.35:.60)*Math.min(1,age*4)*(1+.021*Math.sin(age*3)));
             const values=bubble.mesh.material.uniforms;
             values.time.value=age;
             values.alpha.value=bubble.left<5?Math.max(.12,bubble.left/5)*(.58+.42*Math.sin(age*12)):1;

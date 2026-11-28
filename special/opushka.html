@@ -240,7 +240,7 @@ function breathHud(show,bubble,air){
   const visible=show||bubble>0;
   if(airHud.hidden===visible)airHud.hidden=!visible;
   if(!visible)return;
-  const label=bubble?'Воздушный пузырь · '+Math.ceil(bubble)+' с':'Воздух · '+Math.ceil(air)+' с';
+  const label=bubble?'Воздушный пузырь · '+Math.ceil(bubble-1e-8)+' с':'Воздух · '+Math.ceil(air-1e-8)+' с';
   if(label!==airLabel){airLabel=label;airTime.textContent=label;}
   if(Math.abs(airFill.value-air)>.08)airFill.value=air;
 }
