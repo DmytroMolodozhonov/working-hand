@@ -118,13 +118,14 @@ export function buildOpushkaCastle(site, plan, id) {
         return add(rough,px,base-h/2,pz,sx,h,sz,{turn,solid:true});
     }
 
-    function pier(px,pz,sx,sz,base,top,turn=0,footing=null,courses=null) {
+    function pier(px,pz,sx,sz,base,top,turn=0,footing=null,stoneUnits=false) {
         let support=footing || foundation(px,pz,sx+.28,sz+.28,base,turn);
         const rows=Math.ceil((top-base)/1.4),height=(top-base)/rows;
         for(let row=0;row<rows;row++) {
             const mat=row%4===3?'castleShadow':rough;
-            support=add(mat,px,base+(row+.5)*height,pz,sx,height+.013,sz,{turn,supports:[support]});
-            courses?.push(support);
+            const at=base+(row+.5)*height,options={turn,supports:[support]};
+            support=stoneUnits ? site.wallPanel(home,mat,px,at,pz,sx,height+.013,sz,options) :
+                add(mat,px,at,pz,sx,height+.013,sz,options);
         }
         return support;
     }
@@ -132,19 +133,10 @@ export function buildOpushkaCastle(site, plan, id) {
     function curtain(a,b,height,thick=1.47) {
         const len=Math.hypot(b[0]-a[0],b[1]-a[1]),segments=Math.ceil(len/3.6),step=len/segments;
         const ux=(b[0]-a[0])/len,uz=(b[1]-a[1])/len,turn=-Math.atan2(uz,ux);
-        let previous=[];
         for(let i=0;i<segments;i++) {
             const mid=(i+.5)*step,px=a[0]+ux*mid,pz=a[1]+uz*mid;
             const base=surface(px,pz)-.1,top=base+height+.24*Math.sin(px*.28+pz*.21);
-            const courses=[],wall=pier(px,pz,step+.11,thick,base,top,turn,null,courses);
-            for(let row=1;row<courses.length;row++){
-                const a=courses[row], b=previous[row-1];
-                if(b&&Math.abs(a.bounds.min.y-b.bounds.max.y)<.65){
-                    (a.braces||=[]).push(b);
-                    if(previous[row])(previous[row].braces||=[]).push(courses[row-1]);
-                }
-            }
-            previous=courses;
+            const wall=pier(px,pz,step+.11,thick,base,top,turn,null,true);
             add(archMat,px,top-.09,pz,step+.14,.23,thick+.22,{turn,supports:[wall]});
             for(const offset of [-step*.28,step*.23]) {
                 add(rough,px+ux*offset,top+.30,pz+uz*offset,.94,.71,thick*.84,{turn,supports:[wall]});

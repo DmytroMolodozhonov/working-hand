@@ -15,6 +15,9 @@ import { HERO } from './opushka-spells.js';
 import { TownRoutes } from './opushka-routes.js';
 
 const V3 = THREE.Vector3;
+const partKey=(home,material,x,y,z,sx,sy,sz)=>[home.id,material,x,y,z,sx,sy,sz]
+    .map(value=>typeof value==='number'?Math.round(value*100):value).join(':');
+const stoneWallMaterials=new Set(['stone','lime','ashlar','brick','castleRock','castleDressed','castleShadow']);
 
 function blocksBody(fromX, fromZ, x, y, z, other, height) {
     const center = other.pos;
@@ -131,6 +134,7 @@ export class OpushkaVillage {
         this.parts = [];
         this.debris = [];
         this.settling=new Map();
+        this.wallPanels=new Map();
         this.doors = [];
         this.people = [];
         this.stalls = [];
@@ -197,9 +201,55 @@ export class OpushkaVillage {
             material, broken: false, supports: opts.supports || null, precise:turn||opts.angle||opts.round,
             footprint:opts.round ? {radius:opts.round} : turn ? {hx:sx/2,hz:sz/2,c:Math.cos(turn),s:Math.sin(turn)} : null };
         this.parts.push(part);
-        part.key=[home.id,material,x,y,z,sx,sy,sz].map((value)=>typeof value==='number'?Math.round(value*100):value).join(':');
+        part.key=partKey(home,material,x,y,z,sx,sy,sz);
         part.fullHp=part.hp;
         return part;
+    }
+
+    wallPanel(home,material,x,y,z,sx,sy,sz,opts={}){
+        const stone=stoneWallMaterials.has(material);
+        const alongZ=sz>sx&&sx<.45,wide=alongZ?sz:sx,deep=alongZ?sx:sz;
+        const rows=stone?Math.max(1,Math.ceil(sy/.41)):1;
+        const columns=Math.ceil(wide/(stone?.74:.39));
+        const leaves=stone&&deep>.96?2:1;
+        if(rows===1&&columns===1&&leaves===1)return this.piece(home,material,x,y,z,sx,sy,sz,opts);
+        const rowHeight=sy/rows, turn=opts.turn||0, c=Math.cos(turn),s=Math.sin(turn);
+        const panel={members:[], bearing:[], get broken(){return this.bearing.every(p=>p.broken);}};
+        this.wallPanels.set(partKey(home,material,x,y,z,sx,sy,sz),panel);
+        let lower=opts.supports||null;
+        for(let row=0;row<rows;row++){
+            const course=[];
+            const edges=[0];
+            for(let col=1;col<columns;col++)edges.push((col+(row%2?.34:-.16))*wide/columns);
+            edges.push(wide);
+            for(let col=0;col<columns;col++){
+                const from=edges[col],to=edges[col+1], width=to-from;
+                const offset=(from+to-wide)*.5;
+                const cy=y-sy*.5+(row+.5)*rowHeight;
+                for(let leaf=0;leaf<leaves;leaf++){
+                    const across=(leaf+.5-leaves*.5)*deep/leaves;
+                    const a=alongZ?across:offset,b=alongZ?offset:across;
+                    const cx=x+a*c+b*s,cz=z+b*c-a*s;
+                    const part=this.piece(home,material,cx,cy,cz,alongZ?deep/leaves:width,rowHeight+.005,
+                        alongZ?width:deep/leaves,{...opts,supports:null});
+                    part.wallUnit=true;
+                    part.fullHp=part.hp=stone?(material.startsWith('castle')?5.8:2.25):1.25;
+                    if(lower){
+                        const supports=lower.flatMap(o=>o.bearing||[o]).filter(o=>{
+                            const floor=o.bounds,block=part.bounds;
+                            return Math.min(floor.max.x,block.max.x)-Math.max(floor.min.x,block.min.x)>.035&&
+                                Math.min(floor.max.z,block.max.z)-Math.max(floor.min.z,block.min.z)>.035;
+                        });
+                        part.supports=supports.length?supports:lower;
+                    }
+                    course.push(part);
+                    panel.members.push(part);
+                }
+            }
+            lower=course;
+            panel.bearing=course;
+        }
+        return panel;
     }
 
     house(plan, id) {
@@ -216,7 +266,9 @@ export class OpushkaVillage {
             door:new V3(x+entrance*c+(d+.90)*s,y,z+(d+.90)*c-entrance*s) };
         const wall = tower?'lime':style==='brick'?'brick':barn?'redWood':long||hut?'fadedWood':'wood';
         const trim = tower||style==='brick'?'ashlar':'beam';
-        const add = (mat, a, b, c, u, v, w_, options) => this.piece(home, mat, a, b, c, u, v, w_, options);
+        const add = (mat,a,b,c,u,v,w_,options) =>
+            mat===wall&&v>.27&&Math.min(u,w_)<.28 ? this.wallPanel(home,mat,a,b,c,u,v,w_,options) :
+                this.piece(home,mat,a,b,c,u,v,w_,options);
         const foot=Math.max(.55,y-Math.min(...heights)+.4);
         add('stone',0,-foot/2,0,width+.14,foot,depth+.15,{solid:false});
         this.floorBoards(home,0,0,width+.06,depth+.06);
@@ -365,8 +417,9 @@ export class OpushkaVillage {
         const doorX=-side*w*.37,doorW=1.24,doorH=2.23;
         const home={id,x,y,z,style,width:width+span,depth:depth+.85,yaw,variant,ruined:false,
             door:new V3(x+doorX*c+(d+1.18)*s,y,z+(d+1.18)*c-doorX*s)};
-        const add=(...args)=>this.piece(home,...args);
         const mat=rich?'stone':'lime', trim='ashlar';
+        const add=(material,a,b,c,u,v,w_,opts)=>material===mat&&v>.27&&Math.min(u,w_)<.32 ?
+            this.wallPanel(home,material,a,b,c,u,v,w_,opts) : this.piece(home,material,a,b,c,u,v,w_,opts);
         add(mat,0,-foot/2,0,width+.16,foot,depth+.14,{solid:false});
         add(mat,wingX,-foot/2,wingZ,span+.14,foot,wingD*2+.13,{solid:false});
         this.floorBoards(home,0,0,width+.08,depth+.08,true);
@@ -869,6 +922,14 @@ export class OpushkaVillage {
         if(!state)return;
         this.lostWands=new Map(state.lostWands||[]);
         const parts=new Map(state.parts||[]),doors=new Map((state.doors||[]).map(([key,angle,locked])=>[key,{angle,locked}]));
+        for(const [key,panel] of this.wallPanels){
+            const oldHp=parts.get(key);
+            if(oldHp==null)continue;
+            const full=panel.members[0].material.startsWith('castle')?6.55:stoneWallMaterials.has(panel.members[0].material)?2.1:1.16;
+            for(const member of panel.members){
+                if(!parts.has(member.key))parts.set(member.key,member.fullHp*Math.min(1,oldHp/full));
+            }
+        }
         for(const part of this.parts){
             if(!parts.has(part.key))continue;
             part.hp=parts.get(part.key);
@@ -991,7 +1052,14 @@ export class OpushkaVillage {
         const alarm = new Set();
         for (const part of this.candidates(point.x-radius,point.x+radius,point.z-radius,point.z+radius)) {
             if (part.broken) continue;
-            const distance = part.bounds.distanceToPoint(point);
+            const shape=part.wallUnit&&part.footprint;
+            let distance=part.bounds.distanceToPoint(point);
+            if(shape){
+                const dx=point.x-part.mesh.position.x,dz=point.z-part.mesh.position.z;
+                distance=Math.hypot(Math.max(0,Math.abs(dx*shape.c-dz*shape.s)-shape.hx),
+                    Math.max(0,point.y-part.bounds.max.y,part.bounds.min.y-point.y),
+                    Math.max(0,Math.abs(dx*shape.s+dz*shape.c)-shape.hz));
+            }
             if (distance >= radius) continue;
             const masonry=part.material.startsWith('castle');
             const reach=masonry?radius*.58:radius;
@@ -1090,16 +1158,19 @@ export class OpushkaVillage {
             part.batchGeometry=null;
             this.api.scene.add(part.mesh);
         }
-        if(part.material.startsWith('castle')&&part.solid){
+        if(!part.wallUnit&&part.material.startsWith('castle')&&part.solid){
             this.scatterMasonry(part,point,unsupported);
             return;
         }
         const stall=this.stalls.find(s=>s.counter===part);
         for(const offer of stall?.goods||[]) if(!offer.sold)this.inventory?.removeLoose(offer.uid);
-        const vel = part.mesh.position.clone().sub(point).normalize().multiplyScalar(unsupported ? .65 : 2.7);
-        vel.y = unsupported ? -.34 : vel.y + 2.4 + this.rand() * 2;
+        const heavy=part.wallUnit&&stoneWallMaterials.has(part.material);
+        const vel = part.mesh.position.clone().sub(point).normalize().multiplyScalar(unsupported ? .31 : heavy ? 1.2 : 2.7);
+        vel.y = unsupported ? -.34 : heavy ? Math.max(.2,vel.y+.52) : vel.y + 2.4 + this.rand() * 2;
         const spin = new V3(.6+this.rand()*2.5,.7-this.rand()*1.4,this.rand()-.5);
-        this.debris.push({ body: new RigidProp(part.mesh, { vel, spin }), time: 0 });
+        const body=new RigidProp(part.mesh,{vel,spin:heavy?spin.multiplyScalar(.36):spin,e:heavy?.08:undefined,mu:heavy?.86:undefined});
+        this.debris.push({body,time:0,stone:heavy});
+        if(heavy)this.api.dust?.(part.mesh.position,.40,unsupported);
     }
 
     async populate() {
