@@ -26,6 +26,7 @@
 import * as THREE from 'three';
 import { VoiceService } from '../src/input/VoiceService.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
+import { BURN } from '../src/game/Burning.js';
 import { DAMAGE } from '../src/game/Damage.js';
 import { MANA, FIRST_SPELL } from '../src/game/Mana.js';
 import { SPELL_COST } from '../src/game/SpellCosts.js';
@@ -48,6 +49,7 @@ const _v = new V3(), _w = new V3(), _u = new V3();
 
 /** The spells of this world: the charge's look and speed (m/s — this world is a person's size: ~0.55 of the game's), its harm. */
 export const SPELLS = {
+    Fireball: {ru:'Fireball',kind:'orb',incendiary:true,speed:17,grav:3.2,life:2.6,color:0xff6a14,core:0xffe3a6,size:.11},
     Bombardo: { ru: 'Бомбардо', kind: 'orb', speed: 17, grav: 3.2, life: 2.6, color: 0xff6a14, core: 0xfff0b0, size: 0.11, power: 1 },
     BombardoMaxima: { ru: 'Бомбардо Максима', kind: 'orb', speed: 15, grav: 1.9, life: 3.2, color: 0xff2a00, core: 0xffffff, size: 0.2, power: 3 },
     Jolt: { ru: 'Джолт', kind: 'bolt', speed: 13, color: 0xa9d6ff, core: 0xeaf6ff, size: 0.035, hp: 3, push: 7, life: 2.2 },
@@ -118,6 +120,8 @@ export class OpushkaSpells {
         const { scene, U } = this.api;
         this.cardilonLook=new CardilonLook({scene});
         this.campfires=[];
+        this.burning=new Map();
+        this.groundFire=[];
         this.light = { position: new V3(), color: new THREE.Color(0xffa050), intensity: 0 }; this._lightT = 0; this._lightK = 0; this._lightTau = 1; this._ember = 0; // (not a THREE light: the shaders' own flash — uFlashV/uFlashC)
         U.uBlast.value = Array.from({ length: MAX_BLASTS }, () => new THREE.Vector4(0, 0, 0, -1e4));
         U.uBlastP.value = Array.from({ length: MAX_BLASTS }, () => new THREE.Vector4(0, 0, 0, 0));
@@ -599,7 +603,7 @@ export class OpushkaSpells {
         const p=this.api.player().pos.clone().add(new V3(0,1.04,0));
         let chosen=null, nearest=24**2;
         for(const b of this.bolts){
-            if(b.done||b.by===id||b.S.kind!=='orb')continue;
+            if(b.done||b.by===id||b.S.kind!=='orb'||b.S.incendiary)continue;
             const travel=p.clone().sub(b.p),sq=travel.lengthSq(),reach=travel.dot(b.v),speed=b.v.lengthSq();
             if(sq>=nearest||reach<=0||speed<1||sq-reach*reach/speed>=(b.S.power>1?3.10:2.05)**2||this._worldHit(shield.pos,b.p,0))continue;
             chosen=b;nearest=sq;
@@ -656,7 +660,21 @@ export class OpushkaSpells {
             for(let i=0;i<18;i++)this.smoke.spawn(p,new V3(rnd(-.5,.5),rnd(.7,1.7),rnd(-.5,.5)),0xb9c4bb,.1,rnd(.53,.94),{grow:1,alpha:.56});
             this._removeFire(fire);
         }
-        return targets.length>0;
+        const before=this.groundFire.length;
+        this.groundFire=this.groundFire.filter(f=>{
+            if(segSphere(o,end,f.mesh.position,.56)===null||this._worldHit(o,f.mesh.position,0))return true;
+            f.mesh.removeFromParent();f.mesh.material.dispose();return false;
+        });
+        let doused=before!==this.groundFire.length;
+        for(const [id,fire] of this.burning){
+            const center=fire.subject.pos.clone().add(new V3(0,.80,0));
+            const self=fire.target.kind==='me'&&d.y>.7;
+            if(self||segSphere(o,end,center,.58)!==null&&!this._worldHit(o,center,0)){
+                this.burning.delete(id);
+                doused=true;
+            }
+        }
+        return doused||targets.length>0;
     }
 
     castResident(npc, target, name) {
@@ -688,7 +706,9 @@ export class OpushkaSpells {
             this.castGust(name,o,d,by,mine);
             return;
         }
-        const core = new THREE.Mesh(this.coreGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(S.core).multiplyScalar(2.2), toneMapped: false }));
+        const material=S.incendiary?this.fireMat.clone():new THREE.MeshBasicMaterial({color:new THREE.Color(S.core).multiplyScalar(2.2),toneMapped:false});
+        if(S.incendiary)material.uniforms.uK.value=.35;
+        const core = new THREE.Mesh(S.incendiary?this.fireGeo:this.coreGeo,material);
         core.scale.setScalar(S.size); core.position.copy(o);
         const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.halo, color: S.color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9 }));
         halo.scale.setScalar(S.size * (S.kind === 'orb' ? 9 : 11));
@@ -698,7 +718,7 @@ export class OpushkaSpells {
         if (S.kind === 'bolt') b.streak = this._makeBeam(S.color, S.core);
         this.bolts.push(b);
         this._castFx(b);
-        this.sound(name === 'BombardoMaxima' ? 'castMax' : S.kind === 'orb' ? 'cast' : name === 'AvadaKedavra' ? 'avada' : name.startsWith('Ice') ? 'ice' : name.startsWith('Jolt') ? 'jolt' : 'bolt', o, S.kind === 'orb' ? 1 : 0.8, S.color);
+        this.sound(name === 'BombardoMaxima' ? 'castMax' : S.incendiary?'fireball':S.kind === 'orb' ? 'cast' : name === 'AvadaKedavra' ? 'avada' : name.startsWith('Ice') ? 'ice' : name.startsWith('Jolt') ? 'jolt' : 'bolt', o, S.kind === 'orb' ? 1 : 0.8, S.color);
     }
 
     castGust(name,origin,direction,caster,mine) {
@@ -817,6 +837,7 @@ export class OpushkaSpells {
             ring.material.opacity = 0.55 * Math.max(0, 1 - progress) ** 1.4;
         }
         for (const f of this.fires) if (f.visible) this._fireStep(f, dt);
+        this.updateBurning(dt);
         for(const fire of this.campfires){
             fire.age+=dt;fire.smoke+=dt;
             const pulse=Math.sin(fire.age*11.3)+.51*Math.sin(fire.age*27.2);
@@ -854,6 +875,13 @@ export class OpushkaSpells {
         b.age += dt;
         const { S } = b;
         const a = b.p.clone(); b.previous = a;
+        if(S.incendiary){
+            b.core.material.uniforms.uTime.value+=dt;
+            if(a.y<-.02&&this.api.waterAt(a.x,a.z)){
+                this._onWorld(b,{kind:'water',p:a});
+                return;
+            }
+        }
         if (S.grav) b.v.y -= S.grav * dt;
         b.p.addScaledVector(b.v, dt);
         b.core.position.copy(b.p);
@@ -890,7 +918,7 @@ export class OpushkaSpells {
         if (S.kind === 'bolt' && this._tryClash(b, a, a.clone().lerp(b.p, endAt))) return;
         if (world && world.t < ht) { this._onWorld(b, world); return; }
         if (hit) { this._onBody(b, a.clone().lerp(b.p, ht), hit); return; }
-        if (b.age > (S.life || 2.5)) { if (S.kind === 'orb') this._explode(b, b.p.clone()); else this._fizzle(b); }
+        if (b.age > (S.life || 2.5)) { if (S.kind==='orb'&&!S.incendiary) this._explode(b,b.p.clone()); else this._fizzle(b); }
     }
 
     _makeBeam(color, coreColor) {
@@ -1061,11 +1089,31 @@ export class OpushkaSpells {
         for (let i = 0; i < 36; i++) G.spawn(p, _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(2.5), i % 2 ? b.S.color : 0xcfe8ff, rnd(0.02, 0.05), rnd(0.2, 0.45), { drag: 3 });
         sh.mesh.material.uniforms.uHit.value.copy(p); sh.mesh.material.uniforms.uHitT.value = this.api.U.uTime.value;
         this.sound('block', p, 0.8);
-        if (b.S.kind === 'orb') this._explode(b, p, 0.4); // (a blast on the shield: it still goes off, softened behind it)
+        if(b.S.incendiary&&(b.bounces=(b.bounces||0)+1)<=2){
+            const normal=sh.sphere?p.clone().sub(sh.pos).normalize():sh.dir;
+            b.v.reflect(normal).multiplyScalar(.73);
+            b.dir.copy(b.v).normalize();
+            b.p.copy(p).addScaledVector(b.dir,.14);
+            b.done=false;
+            return;
+        }
+        if (b.S.kind === 'orb'&&!b.S.incendiary) this._explode(b, p, 0.4); // (a blast on the shield: it still goes off, softened behind it)
     }
 
     _onWorld(b, w) {
         spellLog(`${b.name} → ${w.kind} на ${b.age.toFixed(2)} с, ${w.p.distanceTo(b.hand).toFixed(1)} м`);
+        if(b.S.incendiary){
+            b.done=true;
+            if(w.kind==='water'){
+                this.smoke.spawn(w.p,new V3(0,1.2,0),0xc9e2e9,.25,.7,{grow:1,alpha:.5});
+                this.sound('splash',w.p,.3);
+            }else if(w.kind==='ground'&&w.n.y>.38||w.kind==='tree'||w.kind==='house'){
+                const wood=w.kind==='tree'||w.part&&['wood','redWood','fadedWood','beam','joinery'].includes(w.part.material);
+                this.igniteSpot(w.p.clone().addScaledVector(w.n,.035),wood?BURN.TIME:3.2,w.kind==='ground',b.by);
+                if(b.mine)this._succeeded(b.name);
+            }
+            return;
+        }
         if (b.S.kind === 'orb') { this._explode(b, w.kind === 'water' ? w.p : w.p.addScaledVector(w.n, 0.1), 1, w.kind === 'water'); return; }
         b.done = true;
         const G = this.glow, S = b.S;
@@ -1088,6 +1136,13 @@ export class OpushkaSpells {
         spellLog(`${b.name} → ${t.kind} на ${b.age.toFixed(2)} с, ${p.distanceTo(b.hand).toFixed(1)} м`);
         b.done = true;
         const S = b.S, G = this.glow;
+        if(S.incendiary){
+            if(t.kind==='friend'&&this.api.net()?.isHost)this.api.net().send({t:'opimpact',who:t.id,by:b.by,spell:b.name,dir:b.dir.toArray().map(r3)});
+            else if(t.kind==='me'&&!this.api.net()?.isClient||t.kind==='resident'||t.kind==='pig'&&!this.api.net()?.isClient){
+                if(this.igniteBody(t,b.by)&&b.mine)this._succeeded(b.name);
+            }
+            return;
+        }
         if(b.mine)this._succeeded(b.name);
         if (S.kind === 'orb') { this._explode(b, p); return; }
         for (let i = 0; i < 30; i++) G.spawn(p, _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(2), i % 2 ? S.color : S.core, rnd(0.02, 0.04), rnd(0.2, 0.45), { drag: 3 });
@@ -1238,6 +1293,88 @@ export class OpushkaSpells {
             Sm.spawn(_w.set(p.x + Math.cos(a) * r, p.y + rnd(0.2, 1.2), p.z + Math.sin(a) * r), _v.set(Math.cos(a) * rnd(1, 4), rnd(0.3, 1.6), Math.sin(a) * rnd(1, 4)), Math.random() < 0.5 ? 0x6e5a44 : 0x857058, rnd(0.8, 1.6) * (maxi ? 1.5 : 1), rnd(5, maxi ? 12 : 8), { drag: 0.7, grav: -0.05, alpha: 0.55, grow: 0.5, delay: rnd(0.05, 0.6) }); }
     }
 
+    igniteBody(target,by) {
+        const subject=target.npc||target.pg||this.api.player();
+        const status=target.kind==='me'?this.me:subject;
+        if(status.dead||status.frozen>0||subject.profile?.fireImmune||subject.fireImmune||subject.swimming)return false;
+        const key=target.id??target.i??'me';
+        const current=this.burning.get(key);
+        this.burning.set(key,{target,subject,by,time:BURN.TIME,tick:current?.tick??BURN.TICK,visual:0});
+        if(target.npc)this.api.village().hit(subject,0,new V3(),by,{hostile:true});
+        if(target.kind==='me')this.api.hud('Вы горите');
+        this.flash(subject.pos,0xff8c23,.9,.16);
+        return true;
+    }
+
+    igniteSpot(point,life=3.2,onGround=true,by=null) {
+        const old=this.groundFire.find(f=>f.position.distanceToSquared(point)<.32);
+        if(old){old.life=old.age+life;return;}
+        if(this.groundFire.length===16){
+            const first=this.groundFire.shift();
+            first.mesh.removeFromParent();first.mesh.material.dispose();
+        }
+        const mesh=new THREE.Mesh(this.fireGeo,this.fireMat.clone());
+        mesh.position.copy(point).add(new V3(0,.14,0));
+        mesh.scale.set(.16,.31,.16);
+        mesh.material.uniforms.uK.value=.44;
+        this.api.scene.add(mesh);
+        this.groundFire.push({mesh,position:point,age:0,life,probe:0,onGround,by});
+    }
+
+    bodyFlame(point,radius) {
+        const p=point.clone().add(new V3(rnd(-radius,radius),rnd(.04,.81),rnd(-radius,radius)));
+        this.glow.spawn(p,new V3(rnd(-.24,.24),rnd(1.4,2.8),rnd(-.24,.24)),
+            Math.random()<.45?0xffa225:0xff5412,rnd(.047,.105),rnd(.28,.64),{grav:-.4,drag:.9});
+    }
+
+    updateBurning(dt) {
+        for(const [key,fire] of this.burning){
+            const {target,subject,by}=fire;
+            const status=target.kind==='me'?this.me:subject;
+            if((fire.time-=dt)<=0||status.dead||status.frozen>0||subject.swimming||
+                subject.pos.y<-.36&&this.api.waterAt(subject.pos.x,subject.pos.z)){
+                this.burning.delete(key);
+                continue;
+            }
+            if((fire.visual-=dt)<=0){
+                fire.visual=.07;
+                this.bodyFlame(subject.pos,target.pg?.35:.24);
+            }
+            if((fire.tick-=dt)>0)continue;
+            fire.tick+=BURN.TICK;
+            if(target.kind==='me')this._damage(BURN.DMG,by);
+            else if(target.npc)this.api.village().hit(subject,BURN.DMG,new V3(),by);
+            else if(target.pg){
+                subject.hp=(subject.hp??PIG_HP)-BURN.DMG;
+                if(subject.hp<=0){subject.dead=true;subject.ko=1e9;subject.state='ko';subject.deadAt=performance.now();}
+            }
+        }
+        let nearbyBodies;
+        this.groundFire=this.groundFire.filter(fire=>{
+            fire.age+=dt;
+            if((fire.probe-=dt)<=0){
+                fire.probe=.16;
+                const {x,y,z}=fire.position;
+                const floor=this.api.liftFloor?.(x,z,y+.25)??this.api.groundH(x,z);
+                if(fire.onGround&&Math.abs(floor-y)>.40||y<0&&this.api.waterAt(x,z))fire.life=Math.min(fire.life,fire.age+.3);
+                if(fire.age>.15&&fire.life-fire.age>.3){
+                    const client=this.api.net()?.isClient;
+                    nearbyBodies ||= this._targets();
+                    for(const target of nearbyBodies){
+                        if(target.kind==='friend'||client&&target.kind==='pig'||this.burning.has(target.id??target.i??'me'))continue;
+                        const feet=target.base||target.pg?.pos;
+                        if(feet&&feet.distanceToSquared(fire.position)<.68**2)this.igniteBody(target,fire.by);
+                    }
+                }
+            }
+            if(fire.age>=fire.life){fire.mesh.removeFromParent();fire.mesh.material.dispose();return false;}
+            const u=fire.mesh.material.uniforms, intensity=Math.min(1,(fire.life-fire.age)*1.5);
+            u.uTime.value+=dt;
+            fire.mesh.scale.set(.17*intensity,(.24+.04*Math.sin(fire.age*19))*intensity,.17*intensity);
+            return true;
+        });
+    }
+
     masonryDust(point,radius,collapse) {
         for(let i=0;i<Math.ceil(radius*18);i++){
             const offset=new V3(rnd(-1,1),rnd(-1,1),rnd(-1,1)).multiplyScalar(radius*.4);
@@ -1282,6 +1419,7 @@ export class OpushkaSpells {
     hurtMe(name, dir, by, o = null) {
         const me = this.me, S = SPELLS[name], P = this.api.player();
         if (me.dead) return;
+        if(S.incendiary){this.igniteBody({kind:'me'},by);return;}
         const sphere = this.shields.find((s) => s.by === this._myId() && s.sphere);
         if (sphere && !S.pierce && !o) return; // (inside my own sphere: only Avada passes)
         let hp = o ? o.hp : S.hp || 0, push = o ? o.push : S.push || 0, up = o ? o.up : 0;
@@ -1449,6 +1587,7 @@ export class OpushkaSpells {
                 ph += 2 * Math.PI * (tone * (1 + 0.6 * k)) / sr; d[i] = (y * 1.4 + (tone ? Math.sin(ph) * 0.35 + Math.sin(ph * 2.01) * 0.12 : 0)) * env; }
         });
         this.snd = {
+            fireball: whoosh(.42,250,385,72),
             gust: whoosh(.72,210,610,0),
             creak: whoosh(.48,115,330,98),
             splash: mk(1.65, (samples, n) => {

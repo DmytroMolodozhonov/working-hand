@@ -188,7 +188,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   },
   airGust:(...args)=>airFx.gust(...args),blowItems:push=>inventory?.blowLoose(push),
   fallResident:(state,dir,force)=>tipAvatar(state.rig,state,dir,force),liftFloor:(x,z,y)=>bodyWorld.floor(x,z,y),
-  knows:(name)=>CREATIVE||!['WindMaxima','Featherfall','WaterWalk'].includes(name)||learnedScrolls.has('s:'+name),
+  knows:(name)=>CREATIVE||!['WindMaxima','Featherfall','WaterWalk','Fireball'].includes(name)||learnedScrolls.has('s:'+name),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   stripMe:()=>inventory?.stripArmor(),
   suitUp:()=>inventory?.suitUp(),
