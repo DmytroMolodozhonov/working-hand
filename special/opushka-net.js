@@ -129,7 +129,7 @@ export class OpushkaNet {
             P.justLanded = 0;
             const hand = R.rig.fingers?.[R.rig.activeHand];
             if (hand?.wand) {
-                hand.wand.visible = !(R.st & 4);
+                hand.wand.visible = !(R.st & 132);
                 hand.gripSaved ||= hand.grip;
                 hand.grip = R.st & 20 ? null : hand.gripSaved;
                 const stowed = !!(R.st & 16);
@@ -189,7 +189,8 @@ export class OpushkaNet {
         if (m.t === 'tod' && net.isClient && m.k) { this.api.setTod(m.k); return; }
         // the spells: a friend's charge flies here too; a pig a guest's charge reached — the host decides; who fell to whom
         if (m.t?.startsWith('oploot-')) {
-            if (net.isHost || m.from==='H') this.api.loot?.()?.message(m);
+            const request=['oploot-ask','oploot-gem','oploot-take'].includes(m.t);
+            if (net.isHost ? request : m.from==='H'&&!request) this.api.loot?.()?.message(m);
             return;
         }
         if (m.t?.startsWith('opsand-')) {

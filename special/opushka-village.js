@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { createRng } from '../src/core/math.js';
 import { OUTFITS, fitArmor, residentWardrobe } from './opushka-appearance.js';
 import { makePiece, makeRobe } from '../src/game/ArmorTypes.js';
-import { disposeModel } from '../src/game/ItemTypes.js';
+import { disposeModel, isGodGift } from '../src/game/ItemTypes.js';
+import { thingVerdict } from '../src/game/Liquidation.js';
+import { slotVerdict } from '../src/game/HeldBreak.js';
 import { EXPELLIARMUS, pickFlight } from '../src/game/Expelliarmus.js';
 import { RIGID, RigidProp } from '../src/game/RigidProp.js';
 import { CASTLE_PLAN, CASTLE_HOUSES, MARKET_SITE, TOWN_PATHS, TOWN_STALLS, buildOpushkaCastle } from './opushka-castle.js';
@@ -449,11 +451,14 @@ export class OpushkaVillage {
     }
 
     gateWitnesses(door,caster) {
-        const handle=door.handle.getWorldPosition(new V3());
+        this.witnessDamage(door.handle.getWorldPosition(new V3()),door.part,caster);
+    }
+
+    witnessDamage(point,part,caster) {
         for(const guard of this.people){
-            if(!guard.sword||guard.dead||guard.pos.distanceToSquared(handle)>16**2)continue;
-            const eye=guard.pos.clone().add(new V3(0,1.5,0)),wall=this.trace(eye,handle,0);
-            if(wall&&wall.part!==door.part)continue;
+            if(!guard.sword||guard.dead||guard.pos.distanceToSquared(point)>16**2)continue;
+            const eye=guard.pos.clone().add(new V3(0,1.5,0)),wall=this.trace(eye,point,0);
+            if(wall&&wall.part!==part)continue;
             guard.alert=Math.max(guard.alert,18);
             guard.caster=caster;
         }
@@ -544,6 +549,7 @@ export class OpushkaVillage {
         const bx=-w+.66,bz=-d+1.16;
         if(!shop){
             const dy=.23;
+            const firstBedPiece=this.parts.length;
             add('beam',bx,dy,bz,.91,.22,1.92);
             add('wood',bx,.47,bz-.89,.99,.77,.11);
             add('wood',bx,.29,bz+.91,.96,.37,.12);
@@ -554,6 +560,7 @@ export class OpushkaVillage {
             add('linen',bx,.51,bz-.55,.71,.15,.43,{geometry:pillow,solid:false});
             for(const sx of [-1,1])for(const sz of [-1,1])add('beam',bx+sx*.37,.16,bz+sz*.75,.12,.28,.12,{solid:false});
             home.bed=this.localPoint(home,bx+.78,0,bz+.47);
+            home.bedParts=this.parts.slice(firstBedPiece);
         }
         const tx=w-.75,tz=shop?.17:-d+1.12;
         add('wood',tx,.72,tz,wide?1.08:.90,.12,wide?1.24:1.04);
@@ -1068,7 +1075,7 @@ export class OpushkaVillage {
             if (!hit) continue;
             const t = a.distanceTo(hit) / len;
             if (t > 1 || result && t >= result.t) continue;
-            result = { t, p: hit.clone(), n: a.clone().sub(hit).normalize(), kind: 'house', part };
+            result = { t, p: hit.clone(), n: a.clone().sub(hit).normalize(), kind: 'house', part, town:this };
         }
         return result;
     }
@@ -1208,6 +1215,28 @@ export class OpushkaVillage {
         this.api.dust?.(original.position,Math.min(1.65,size.length()*.33),unsupported);
         original.removeFromParent();
         original.traverse(child=>child.geometry?.dispose());
+    }
+
+    liquidatePart(part, point, caster, max) {
+        if(part.broken||this.stalls.some(stall=>stall.counter===part))return false;
+        const door=this.doors.find(d=>d.part===part);
+        const bed=part.home.bedParts?.includes(part);
+        if((door&&thingVerdict('door',max,{gate:door.reinforced})!=='dust')||(bed&&thingVerdict('bed',max)!=='dust'))return false;
+        for(const piece of bed?part.home.bedParts:[part]){
+            if(piece.broken)continue;
+            piece.broken=true;
+            piece.hp=0;
+            if(piece.batch){this.dirtyBatches.add(piece.batch);piece.batchGeometry.dispose();piece.batchGeometry=null;}
+            piece.mesh.removeFromParent();
+            piece.mesh.traverse(child=>child.geometry?.dispose());
+        }
+        for(const neighbor of this.byHome.get(part.home.id)||[]){
+            if(!neighbor.broken&&this.unsupported(neighbor))this.queueCollapse(neighbor,point);
+        }
+        for(const batch of this.dirtyBatches)this.rebuildBatch(batch);
+        this.dirtyBatches.clear();
+        this.witnessDamage(point,part,caster);
+        return true;
     }
 
     breakPiece(part, point, unsupported = false) {
@@ -1670,7 +1699,15 @@ export class OpushkaSettlements {
     }
     hit(npc,...args) { npc.town.hit(npc,...args); }
     disarm(npc) { return npc.town.disarm(npc); }
-    liquidateHeld(npc) {
+    liquidateHeld(npc,max) {
+        const rig=npc.rig,wand=rig.fingers?.[rig.activeHand]?.wand,item=rig.wandItem;
+        if(wand?.visible&&item){
+            if(slotVerdict({item,godGift:isGodGift(item),magic:true,arena:item.arenaWand},max).act==='break'){
+                (npc.town.lostWands||=new Map()).set(npc.id,null);
+                npc.town.hideWand(npc);
+            }
+            return;
+        }
         if(!npc.sword)return;
         const {model}=npc.sword;
         model.removeFromParent();

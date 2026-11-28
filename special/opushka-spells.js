@@ -82,6 +82,7 @@ export const SPELLS = {
     Caligo: {ru:'Caligo',kind:'darkFog'},
     Accentric: {ru:'Accentric',kind:'bolt',speed:17,color:0xb364ed,core:0xf4c4ff,size:.05,life:3.2,confuse:true},
     Liquidation: {ru:'Ликвидация',kind:'liquidation',speed:LIQ.SPEED*.6,range:LIQ.RANGE*.6,color:0x9f8caa,core:0xd4c7db,size:.075,hp:LIQ.DMG},
+    LiquidationMaxima: {ru:'Ликвидация Максима',kind:'liquidation',speed:LIQ.SPEED*.6,range:LIQ.RANGE*.6,color:0x7988c1,core:0xd7dbfa,size:.095,hp:LIQ.DMG,max:true},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -618,11 +619,12 @@ export class OpushkaSpells {
         this.levitating=null;
     }
 
-    crystalFound(point) {
-        this.maxMana += MANA.CRYSTAL;
-        this.mana = Math.min(this.maxMana,this.mana+MANA.CRYSTAL);
+    crystalFound(point,count=1) {
+        const gain=count*MANA.CRYSTAL;
+        this.maxMana += gain;
+        this.mana = Math.min(this.maxMana,this.mana+gain);
         this.flash(point,0x6abfff,1.3,.17);
-        this.api.hud('Кристалл маны · +'+MANA.CRYSTAL+' ячейка');
+        this.api.hud('Кристалл маны · +'+gain);
     }
 
     _succeeded(name) {
@@ -1735,6 +1737,7 @@ export class OpushkaSpells {
     }
 
     _liquidationObject(a,end,limit) {
+        const loot=this.api.loot?.();
         let hit=null;
         const check=(point,r,object)=>{
             const t=segSphere(a,end,point,r);
@@ -1746,8 +1749,13 @@ export class OpushkaSpells {
             const r=loose.item.kind==='weapon'?LIQ.WEAPON_R:LIQ.THING_R;
             check(loose.model.position,r,{loose});
         }
-        for(const crystal of this.api.loot?.()?.clusters?.values()||[]){
-            if(crystal.mesh)check(crystal.mesh.position,LIQ.THING_R,{crystal});
+        for(const crystal of loot?.clusters?.values()||[]){
+            if(loot.taken.has(crystal.id)||a.distanceToSquared(crystal.point)>4)continue;
+            const point=crystal.mesh?.position||crystal.point.clone().addScaledVector(crystal.axis,Math.min(.93,crystal.h*.75)*.45);
+            check(point,LIQ.THING_R,{crystal});
+        }
+        for(const chest of loot?.records?.values()||[]){
+            if(!chest.destroyed&&a.distanceToSquared(chest.pos)<4)check(chest.pos.clone().add(new V3(0,.55,0)),.58,{chest});
         }
         for(const fire of this.campfires)check(fire.root.position.clone().add(new V3(0,.25,0)),LIQ.THING_R,{fire});
         return hit;
@@ -1761,9 +1769,13 @@ export class OpushkaSpells {
         else if(hit.crystal){
             if(author)loot.publishTaken(hit.crystal.id,b.by);
             dust=true;
-        }else if(!isGodGift(hit.loose.item)&&!liquidationNeedsMaxima(hit.loose.item)&&
+        }else if(hit.chest){
+            if(author&&b.S.max)loot.liquidateChest(hit.chest);
+            dust=!!b.S.max;
+        }else if(!isGodGift(hit.loose.item)&&(b.S.max||hit.loose.item.kind==='crystal'||!liquidationNeedsMaxima(hit.loose.item))&&
             (!hit.loose.onTake||hit.loose.item.uid?.startsWith('cave:'))){
             if(author){
+                if(hit.loose.item.kind==='crystal'&&b.mine)this.crystalFound(hit.point,hit.loose.item.count||1);
                 if(hit.loose.item.uid?.startsWith('cave:'))loot?.publishTaken(hit.loose.item.uid);
                 else this.api.discardLoose?.(hit.loose);
             }
@@ -1785,7 +1797,8 @@ export class OpushkaSpells {
     _onWorld(b, w) {
         spellLog(`${b.name} → ${w.kind} на ${b.age.toFixed(2)} с, ${w.p.distanceTo(b.hand).toFixed(1)} м`);
         if(b.S.kind==='liquidation'){
-            const dust=w.kind==='ground'&&this.api.liquidateGround?.(w.p,w.n);
+            const dust=w.kind==='ground'&&this.api.liquidateGround?.(w.p,w.n)||
+                w.kind==='house'&&w.town.liquidatePart(w.part,w.p,b.by,!!b.S.max);
             this._liquidationDust(b,w.p,dust);
             return;
         }
@@ -1862,7 +1875,7 @@ export class OpushkaSpells {
                 return;
             }
             if(S.strip)village.stripArmor?.(t.npc);
-            if(S.kind==='liquidation'&&!net?.isClient)village.liquidateHeld(t.npc);
+            if(S.kind==='liquidation'&&!net?.isClient)village.liquidateHeld(t.npc,!!S.max);
             village.hit(t.npc,b.name==='AvadaKedavra'?t.npc.hp:S.hp||0,b.dir,b.by,{
                 push:S.slow?2.2:S.push||0,hostile:!!S.slow,up:S.push?2.5+S.push*.15:0,stun:S.stun||0,freeze:S.freeze||0,
             });
@@ -2136,7 +2149,7 @@ export class OpushkaSpells {
         if (S.strip)this.api.stripMe?.();
         if (name.startsWith('Jolt')||S.strip) { up = 2.5 + push * 0.15; me.stun = Math.max(me.stun, 0.6); }
         if (push > 0) { P.vel.x += dir.x * push; P.vel.z += dir.z * push; P.vy = Math.max(P.vy, up); P.grounded = false; }
-        if(S.kind==='liquidation'&&!this.noHarm)this.api.liquidateHeld?.();
+        if(S.kind==='liquidation'&&!this.noHarm&&this.api.liquidateHeld?.(!!S.max)==='wand')this._wandLampOff();
         if (hp > 0) this._damage(hp, by);
         if (me.dead || S.stun || push >= 4.5) {
             if (!me.dead) me.stun = Math.max(me.stun, push >= 4.5 ? 2.4 : S.stun || 0);
@@ -2242,7 +2255,7 @@ export class OpushkaSpells {
     }
 
     /** What my state is for the others (in my pose): fallen, frozen, the wand out, dead. */
-    stateBits() { const m = this.me; return (m.fall > 0.5 ? 1 : 0) | (m.frozen > 0 ? 2 : 0) | (m.wandOut ? 4 : 0) | (m.dead ? 8 : 0) | (this.api.wandHeld?.() === false && !m.wandOut ? 16 : 0) | (this.api.wandHand?.() === 'L' ? 32 : 0) | (this.invisible&&!m.dead ? 64 : 0); }
+    stateBits() { const m = this.me; return (m.fall > 0.5 ? 1 : 0) | (m.frozen > 0 ? 2 : 0) | (m.wandOut ? 4 : 0) | (m.dead ? 8 : 0) | (this.api.wandHeld?.() === false && !m.wandOut ? 16 : 0) | (this.api.wandHand?.() === 'L' ? 32 : 0) | (this.invisible&&!m.dead ? 64 : 0) | (this.api.wandOwned?.()===false?128:0); }
 
     // ----------------------------------------------------------------------------------------------- the pigs (the host decides)
     _pigHit(i, name, dir, k) {

@@ -15,7 +15,7 @@ test('Liquidation checks the first held item, including the active wand', () => 
     const inventory=Object.create(OpushkaInventory.prototype);
     const released=[];
     Object.assign(inventory,{main:'R',off:'L',held:{R:null,L:{item:{kind:'apple'}}},api:{disarmed:()=>false},
-        wandStowed:false,release:hand=>released.push(hand),_render() {}});
+        wandItem:{kind:'wand'},wandStowed:false,release:hand=>released.push(hand),_render() {}});
     inventory.liquidateHeld();
     assert.deepEqual(released,[]);
     inventory.wandStowed=true;

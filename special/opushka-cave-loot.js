@@ -81,6 +81,14 @@ export class OpushkaCaveLoot {
             this.scanAt = .37;
             for (const r of this.records.values()) {
                 const close = r.pos.distanceToSquared(position) < BUILD_DISTANCE ** 2;
+                if(r.destroyed){
+                    if(close&&!r.lootVisible)this.showLoot(r,r.loot);
+                    if(!close&&r.lootVisible){
+                        r.loot.forEach(item=>this.api.inventory.removeLoose(item.uid));
+                        r.lootVisible=false;
+                    }
+                    continue;
+                }
                 if (close && !r.chest) this.mount(r);
                 else if (!close && r.chest) {
                     r.chest.dispose();r.chest=null;
@@ -128,23 +136,36 @@ export class OpushkaCaveLoot {
 
     open(record, player) {
         if (this.opened.has(record.id) || !this.canOpen(player,record)) return;
+        this.publishChest(record,false);
+    }
+
+    liquidateChest(record) {
+        if(!record.destroyed&&!this.api.net()?.isClient)this.publishChest(record,true);
+    }
+
+    publishChest(record,destroyed) {
+        const msg={t:'oploot-chest',id:record.id,loot:record.loot||this.rollChest(record),destroyed};
+        this.message(msg);
+        this.api.net()?.send(msg);
+    }
+
+    rollChest(record) {
         const rand = createRng(hashString(record.id) ^ OPUSHKA_SEED);
         const loot = rollLoot(rand,{ deep:true,count:CHEST_THINGS-1 });
         loot.push({ kind:'coins',count:5+Math.floor(rand()*296) });
         freshScrolls(loot,rand,this.api.knowsScroll);
         loot.forEach((it,i)=>{it.uid='cave:'+record.id+':'+i;});
-        const msg={ t:'oploot-chest',id:record.id,loot };
-        this.message(msg);
-        this.api.net()?.send(msg);
+        return loot;
     }
 
     showLoot(record, loot) {
+        record.lootVisible=true;
         const { yaw, pos }=record;
         const across = new V3(Math.cos(yaw),0,-Math.sin(yaw)), front = new V3(Math.sin(yaw),0,Math.cos(yaw));
         for (const [index,item] of loot.entries()) {
             if (this.taken.has(item.uid) || this.api.inventory.loose.some(entry=>entry.item.uid===item.uid)) continue;
             const point=pos.clone().addScaledVector(across,(index-(loot.length-1)/2)*.37).addScaledVector(front,.18);
-            point.y+=SCALE*.62+.38;
+            point.y+=record.destroyed?.12:SCALE*.62+.38;
             this.api.inventory.placeLoose(item,point,item.kind==='weapon'?.15:0, (hand,entry)=>this.take(hand,entry));
         }
     }
@@ -226,9 +247,16 @@ export class OpushkaCaveLoot {
             }
         } else if (m.t==='oploot-chest') {
             const r=this.records.get(m.id);
-            if (!r || this.opened.has(m.id)) return;
+            if (!r || r.destroyed || this.opened.has(m.id)&&!m.destroyed) return;
             this.opened.set(m.id,m);r.loot=m.loot;
-            if (r.chest) {r.chest.open();this.showLoot(r,m.loot);}
+            if(m.destroyed){
+                r.destroyed=true;
+                r.chest?.dispose();
+                r.chest=null;
+                if(r.lootVisible)r.loot.forEach(item=>this.api.inventory.removeLoose(item.uid));
+                r.lootVisible=false;
+                if(r.pos.distanceToSquared(this.api.player().pos)<BUILD_DISTANCE**2)this.showLoot(r,r.loot);
+            }else if(r.chest){r.chest.open();this.showLoot(r,r.loot);}
         } else if (m.t==='oploot-gone') for (const id of m.ids || [m.id]) {
             if(this.taken.has(id))continue;
             this.taken.add(id);
@@ -240,6 +268,6 @@ export class OpushkaCaveLoot {
     }
 
     mapChests() {
-        return [...this.records.values()].map(r=>({x:r.pos.x,y:r.pos.y,z:r.pos.z,open:this.opened.has(r.id)}));
+        return [...this.records.values()].filter(r=>!r.destroyed).map(r=>({x:r.pos.x,y:r.pos.y,z:r.pos.z,open:this.opened.has(r.id)}));
     }
 }

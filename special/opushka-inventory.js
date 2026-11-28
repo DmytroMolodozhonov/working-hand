@@ -138,7 +138,7 @@ export class OpushkaInventory extends Inventory {
             cell.title = title;
             cell.setAttribute('aria-label', 'Ячейка ' + (i + 1) + ' · ' + title);
             cell.setAttribute('aria-pressed', String(i === this.selected));
-            cell.classList.toggle('op-wand', slot === this.wandItem);
+            cell.classList.toggle('op-wand', !!slot && slot === this.wandItem);
         });
         for (const [slot, cell] of Object.entries(this.armorCells)) {
             const item = this.equipped?.[slot];
@@ -161,13 +161,13 @@ export class OpushkaInventory extends Inventory {
     }
 
     wandInHand() {
-        return !this.wandStowed && !this.api.disarmed();
+        return !!this.wandItem && !this.wandStowed && !this.api.disarmed();
     }
 
     snapshot() {
         return {
             slots:this.slots.map(item=>item===this.wandItem?null:item),
-            wand:this.wandItem,wandStowed:this.wandStowed,wandSlot:this.slots.indexOf(this.wandItem),
+            wand:this.wandItem,wandStowed:this.wandStowed,wandSlot:this.wandItem?this.slots.indexOf(this.wandItem):-1,
             held:{main:this.held[this.main]?.item||null,off:this.held[this.off]?.item||null},heldFrom:this.heldFrom,
             equipped:this.equipped,back:this.back,
             loose:this.loose.filter(entry=>!entry.onTake).map(entry=>({item:entry.item,pos:entry.model.position.toArray()})),
@@ -179,7 +179,9 @@ export class OpushkaInventory extends Inventory {
         this.slots=state.slots.slice(0,32);
         while(this.slots.length<5)this.slots.push(null);
         while(this.cells.length<this.slots.length)this._appendCell();
-        if(this.wandStowed!==state.wandStowed)this.toggleWand(true);
+        if(state.wand===null)this._destroyWand();
+        else if(state.wand?.kind==='wand')this.wandItem=this.api.rig().wandItem=state.wand;
+        if(this.wandItem&&this.wandStowed!==!!state.wandStowed)this.toggleWand(true);
         if(this.wandStowed){
             const old=this.slots.indexOf(this.wandItem);
             const wanted=Number.isInteger(state.wandSlot)&&state.wandSlot>=0&&state.wandSlot<this.slots.length?state.wandSlot:-1;
@@ -211,7 +213,7 @@ export class OpushkaInventory extends Inventory {
 
     toggleWand(initial = false) {
         const rig = this.api.rig(), hand = rig?.fingers?.[this.main];
-        if (!hand?.wand || (!initial && this.api.disabled()) || this.api.disarmed()) return false;
+        if (!this.wandItem || !hand?.wand || (!initial && this.api.disabled()) || this.api.disarmed()) return false;
         if (this.wandStowed && this.held[this.main]) return false;
         if (!initial && !this.wandStowed && this.api.casting()) {
             this.api.notify('Сначала завершите заклинание');
@@ -280,6 +282,21 @@ export class OpushkaInventory extends Inventory {
     takeInHand(item, hand) {
         const palm = this.api.rig()?.fingers?.[hand]?.hb.palm;
         if (!palm || this.held[hand] || (hand === this.main && this.wandInHand())) return false;
+        if(hand===this.main&&item.kind==='wand'&&!this.wandItem){
+            const rig=this.api.rig(),finger=rig.fingers[hand],old=finger.wand;
+            const wand=makeItemModel(item);
+            wand.position.copy(old.position);
+            wand.quaternion.copy(old.quaternion);
+            wand.scale.copy(old.scale);
+            wand.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
+            disposeModel(old);
+            palm.add(wand);
+            finger.wand=wand;
+            finger.grip=finger.normalGrip;
+            this.wandItem=rig.wandItem=item;
+            this._render();
+            return true;
+        }
         const model = this.itemModel(item);
         palm.add(model);
         model.position.set(hand === 'L' ? -0.035 : 0.035, -0.065, 0);
@@ -297,13 +314,31 @@ export class OpushkaInventory extends Inventory {
         return held.item;
     }
 
-    liquidateHeld() {
-        if(this.wandInHand())return;
-        const hand=this.held[this.main]?this.main:this.off;
-        const item=this.held[hand]?.item;
-        if(!item||slotVerdict({item,godGift:isGodGift(item),magic:liquidationNeedsMaxima(item),arena:item.arenaWand},false).act!=='break')return;
-        this.release(hand);
+    _destroyWand() {
+        const rig=this.api.rig(),finger=rig.fingers[this.main];
+        if(this.wandStowed){
+            const slot=this.slots.indexOf(this.wandItem);
+            if(slot>=0)this.slots[slot]=null;
+            finger.wand.position.copy(finger.heldTransform.position);
+            finger.wand.quaternion.copy(finger.heldTransform.quaternion);
+            this.wandStowed=false;
+        }
+        if(!finger.normalGrip)finger.normalGrip=finger.grip;
+        finger.wand.removeFromParent();
+        finger.wand.visible=false;
+        finger.grip=null;
+        this.wandItem=rig.wandItem=null;
+    }
+
+    liquidateHeld(max=false) {
+        const activeWand=this.wandInHand();
+        const hand=activeWand||this.held[this.main]?this.main:this.off;
+        const item=activeWand?this.wandItem:this.held[hand]?.item;
+        if(!item||slotVerdict({item,godGift:isGodGift(item),magic:liquidationNeedsMaxima(item),arena:item.arenaWand},max).act!=='break')return false;
+        if(activeWand)this._destroyWand();
+        else this.release(hand);
         this._render();
+        return activeWand?'wand':'item';
     }
 
     putInPocket() {
@@ -326,7 +361,7 @@ export class OpushkaInventory extends Inventory {
 
     select(index) {
         if (this.api.disabled() || index >= this.slots.length) return false;
-        if (this.slots[index] === this.wandItem) return this.toggleWand();
+        if (this.wandItem && this.slots[index] === this.wandItem) return this.toggleWand();
         if (this.heldFrom === index) return this.putInPocket();
         if (index >= 0 && !this.slots[index]) return false;
         if (!this.putInPocket()) return false;
@@ -520,7 +555,7 @@ export class OpushkaInventory extends Inventory {
         }
         const side = sideOf(this.main), belt = pose.belt?.[side];
         const wand = rig?.fingers?.[this.main]?.wand, landmarks = pose[side + 'HandLandmarks'];
-        const reach = !!(belt?.at || belt?.near) && pose.place?.[side] !== 'purse';
+        const reach = !!this.wandItem && !!(belt?.at || belt?.near) && pose.place?.[side] !== 'purse';
         this.bar.classList.toggle('at-wand', reach);
         if (!reach) this.beltReady = true;
         const curl = landmarks?.length >= 21 ?
