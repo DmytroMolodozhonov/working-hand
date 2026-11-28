@@ -145,6 +145,7 @@ import { OpushkaSpells, HERO } from './opushka-spells.js';
 import { PortalLoader } from '../src/ui/PortalLoader.js';
 import { ZnsArms } from './opushka-hands.js';
 import { makeItemModel, describeItem } from '../src/game/ItemTypes.js';
+import { waterFloor } from '../src/game/WaterWalk.js';
 import { fallEntry, playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { STACK } from '../src/game/Inventory.js';
 import { BLOCK } from '../src/world/Terrain.js';
@@ -180,9 +181,14 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   hud: (t) => spellHud(t), pain: (k) => painFlash(k), setLocked: (b) => { player.locked = b; }, nameOf: (id) => mpNet.net?.players.get(id)?.name || 'другой волшебник',
   fall:(state,direction,force)=>tipAvatar(charRig,state,direction,force),stand:()=>standLimp(charRig),
   recover:(state)=>recoverLimp(charRig,bodyWorld,state),
+  armRaised:()=>{
+    if(!zns.live())return null;
+    const arm=zns.dirs[wandHand];
+    return arm.ok&&(.48*arm.u.y+.47*arm.f.y)>-.22;
+  },
   airGust:(...args)=>airFx.gust(...args),blowItems:push=>inventory?.blowLoose(push),
   fallResident:(state,dir,force)=>tipAvatar(state.rig,state,dir,force),liftFloor:(x,z,y)=>bodyWorld.floor(x,z,y),
-  knows:(name)=>CREATIVE||!['WindMaxima','Featherfall'].includes(name)||learnedScrolls.has('s:'+name),
+  knows:(name)=>CREATIVE||!['WindMaxima','Featherfall','WaterWalk'].includes(name)||learnedScrolls.has('s:'+name),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   stripMe:()=>inventory?.stripArmor(),
   suitUp:()=>inventory?.suitUp(),
@@ -1532,7 +1538,7 @@ function updatePlayer(dt){
   }
   if(player.landT>0.1)target.multiplyScalar(0.4);
   if(charRig?.limp){
-    spells.featherfall=false;player.fallTop=null;
+    spells.featherfall=false;spells.waterWalk=null;player.fallTop=null;
     player.flying=false;wingFlight?.land();stepLimp(charRig,bodyWorld,dt,player);
   }else{
   player.vel.lerp(target,1-Math.exp(-dt*(player.swimming?2.8:player.grounded?(len>0?5:7):0.7)));
@@ -1567,12 +1573,22 @@ function updatePlayer(dt){
   }
   const outdoors=groundH(p.x,p.z);
   const terrainFloor=caves?.floor(p.x,p.z,p.y)??outdoors;
-  const g=village?.floor(p.x,p.y,p.z,terrainFloor)??terrainFloor;
+  const solidGround=village?.floor(p.x,p.y,p.z,terrainFloor)??terrainFloor;
+  spells.stepWaterWalk(dt,player);
+  const wets=waterAt(p.x,p.z);
+  const surface=spells.waterWalk&&wets&&(!caves?.tile(p.x,p.z)||caves.canStand(p.x,0,p.z,head)) ?
+    waterFloor(0,p.y/.52) : null;
+  const heldByWater=surface!=null&&surface>solidGround;
+  const g=heldByWater?surface:solidGround;
   const wasSwimming=player.swimming;
-  player.swimming=!!waterAt(p.x,p.z)&&outdoors<-0.73&&p.y<-0.60&&p.y>=outdoors-0.25;
+  player.swimming=!heldByWater&&!!wets&&outdoors<-0.73&&p.y<-0.60&&p.y>=outdoors-0.25;
   if(((!AUTO&&keys.Space)||joy.jump)&&player.grounded&&playing&&!player.locked&&player.landT<0.05&&!player.jumpPrep){player.jumpPrep=1e-4;joy.jump=false;}
   if(player.jumpPrep>0){player.jumpPrep+=dt;if(player.jumpPrep>=0.14){const hs=Math.hypot(player.vel.x,player.vel.z);player.jumpPrep=0;player.fallEntry=null;player.fallTop=player.pos.y;player.airStyle=hs>2.6?'leap':'tuck';player.vy=4.5+hs*0.12;player.grounded=false;audio.step(2,true);}}
-  if(player.swimming){
+  if(heldByWater&&p.y<g-.015&&player.vy<=0&&!player.jumpPrep){
+    p.y=dt>0?lerp(p.y,g,1-Math.exp(-dt*9)):g;
+    player.grounded=true;player.vy=0;
+    spells.featherfall=false;player.fallTop=null;player.fallEntry=null;
+  }else if(player.swimming){
     spells.featherfall=false;player.fallTop=null;
     if(!wasSwimming)spells.waterBurst(p,clamp(0.48+Math.abs(player.vy)*0.11,0.48,1.9),0.7);
     const diving=player.crouch&&!player.locked;
@@ -1600,6 +1616,7 @@ function updatePlayer(dt){
     player.fallEntry=fallEntry({grounded:true,jumping:false,knocked:player.locked,vy:player.vy,speed:Math.hypot(player.vel.x,player.vel.z)/.52});
     player.grounded=false;player.vy=0;player.fallTop=p.y;
   }else player.pos.y=dt>0?lerp(player.pos.y,g,1-Math.exp(-dt*14)):g;}
+  if(heldByWater)spells.waterWalkContact(dt,player,-outdoors);
   if(beforeFly&&!player.flying)flightBoost=false;
   if(player.swimming){player.flying=false;wingFlight?.land();}
   }
@@ -2963,7 +2980,8 @@ async function openWorld(){
 }
 function sceneSnapshot(){
   return {...saveRecord,updated:Math.max(Date.now(),saveRecord.updated+1),opushka:{
-    player:{pos:player.pos.toArray(),yaw:player.yaw,pitch:player.pitch,view:player.view,mana:spells.mana,maxMana:spells.maxMana},
+    player:{pos:player.pos.toArray(),yaw:player.yaw,pitch:player.pitch,view:player.view,mana:spells.mana,maxMana:spells.maxMana,
+      firstSpells:[...spells.successes]},
     tod:todKey,quality:qKey,gear:inventory.snapshot(),learned:[...learnedScrolls], terrain:[...terrainEdits],
     sand:Array.from(harvestedSand,k=>[k,SAND[k]]),fell:FELL.subarray(0,TN).reduce((out,value,i)=>{if(value)out.push(i);return out;},[]),
     cave:{opened:[...caveLoot.opened.values()],taken:[...caveLoot.taken]},
@@ -3023,6 +3041,7 @@ function restoreSavedPlayer(){
     player.grounded=false;
     if(Number.isFinite(s.maxMana)&&s.maxMana>0)spells.maxMana=s.maxMana;
     if(Number.isFinite(s.mana))spells.mana=clamp(s.mana,0,spells.maxMana);
+    for(const name of s.firstSpells||[])if(typeof name==='string')spells.successes.add(name);
   }
   inventory.restore(savedState?.gear);
   for(const key of savedState?.learned||[])if(typeof key==='string')learnedScrolls.add(key);

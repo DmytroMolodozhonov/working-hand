@@ -33,6 +33,7 @@ import { CLASH, DUEL, clashPush } from '../src/game/Duel.js';
 import { segmentToSegment } from '../src/game/SegmentContact.js';
 import { aimOffset, steadyDir, applyAimOffset } from '../src/game/AimHold.js';
 import { isWindRing, windRingPush } from '../src/game/WindRing.js';
+import { WALK, lowManaWarn } from '../src/game/WaterWalk.js';
 import { FEATHER, featherSpeed } from '../src/game/Featherfall.js';
 import { LEVITATE } from '../src/game/Levitation.js';
 import { fromGame, soundingLine } from '../src/audio/GameVoices.js';
@@ -71,6 +72,7 @@ export const SPELLS = {
     Alohomora: { ru: 'Алохомора', kind: 'utility' },
     Lock: { ru: 'Lock', kind: 'utility' },
     Featherfall: { ru:'Featherfall', kind:'utility' },
+    WaterWalk: { ru:'Aquambula', kind:'utility' },
     Up: { ru: 'Up', kind: 'utility' },
     Stand: { ru: 'Stand', kind: 'utility' },
     Stop: { ru: 'Stop', kind: 'utility' },
@@ -316,8 +318,8 @@ export class OpushkaSpells {
             const success=S.kind==='light'?this._lightSpell(name,o,d):this._utility(name,o,d);
             if(success){
                 if(!this.noHarm)this.mana-=cost;
-                if(name!=='Featherfall')this._succeeded(name);
-                this.sound(name==='Featherfall'?'gust':'cast',o,.45);
+                if(name!=='Featherfall'&&name!=='WaterWalk')this._succeeded(name);
+                this.sound(name==='Featherfall'?'gust':name==='WaterWalk'?'splash':'cast',o,.45);
                 this.api.hud('«'+S.ru+'»');
             }
             return;
@@ -362,6 +364,49 @@ export class OpushkaSpells {
         if(soft)this._succeeded('Featherfall');
         else if(damage>0)this._damage(damage);
         return soft;
+    }
+
+    startWaterWalk(direction) {
+        const player=this.api.player();
+        if(this.waterWalk||player.flying||this.api.rig()?.limp)return false;
+        if(!(this.api.armRaised?.()??direction.y>.25)){
+            this.api.hud('Поднимите руку с палочкой и скажите «Aquambula»');
+            return false;
+        }
+        this.waterWalk={ripple:0,warned:false};
+        const glow=[0x9fe8ff,0xe8fbff,0x6fc4ff,0xffffff];
+        const feet=player.pos.clone().add(new V3(0,.09,0));
+        for(let i=0;i<48;i++){
+            const angle=i/48*Math.PI*2;
+            this.glow.spawn(feet,new V3(Math.cos(angle)*3.2,.25,Math.sin(angle)*3.2),glow[i%4],.055,.65,{drag:1});
+        }
+        this.flash(feet,0x9fe8ff,1.8,.33);
+        return true;
+    }
+
+    stepWaterWalk(dt,player) {
+        if(!this.waterWalk)return;
+        if(player.flying||this.me.dead||this.api.rig()?.limp){this.waterWalk=null;return;}
+        if(this.noHarm)return;
+        const drain=WALK.DRAIN*dt;
+        if(this.mana<drain){
+            this.waterWalk=null;
+            this.api.hud('Мана кончилась — вода отпустила вас');
+        }else this.mana-=drain;
+    }
+
+    waterWalkContact(dt,player,depth) {
+        const walk=this.waterWalk;
+        if(!walk||!player.grounded||Math.abs(player.pos.y)>.16)return;
+        this._succeeded('WaterWalk');
+        if((walk.ripple-=dt)<=0&&Math.hypot(player.vel.x,player.vel.z)>.35){
+            walk.ripple=WALK.STEP_T;
+            this.waterBurst(player.pos,.31,.26);
+        }
+        if(!this.noHarm&&lowManaWarn(this.mana,depth>WALK.DEEP*.52,walk.warned)){
+            walk.warned=true;
+            this.api.hud('Мана на исходе — выходите на берег');
+        }
     }
 
     liftTarget(origin, direction) {
@@ -515,6 +560,7 @@ export class OpushkaSpells {
     _utility(name,o,d) {
         if(name==='Alohomora'||name==='Lock')return this.api.village?.()?.doorSpell(o,d,name==='Lock')||false;
         if(name==='Accio')return this.api.callItem?.(o,d)||false;
+        if(name==='WaterWalk')return this.startWaterWalk(d);
         if(name==='Featherfall')return this.startFeatherfall(d);
         if(name==='Up')return this.api.up?.()||false;
         if(name==='SuitUp')return this.api.suitUp?.()||false;
@@ -537,6 +583,7 @@ export class OpushkaSpells {
         }
         if(name==='Stop'){
             this.featherfall=false;
+            this.waterWalk=null;
             this.releaseLift();
             for(const sh of this.shields)if(sh.by===this._myId())sh.dead=true;
             this._lightSpell('Nox',o,d);
@@ -748,7 +795,7 @@ export class OpushkaSpells {
         this.stepLift(dt);
         this._lampStep();
         this.cardilonLook?.update(dt);
-        if(!this.featherfall)this.mana=Math.min(this.maxMana,this.mana+dt);
+        if(!this.featherfall&&!this.waterWalk)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {
             sh.t += dt; this._placeShield(sh); sh.mesh.material.uniforms.uTime.value = this.api.U.uTime.value;
             const fade = Math.min(1, sh.t * 6) * (1 - clamp((sh.t - sh.life + 0.6) / 0.6, 0, 1));
