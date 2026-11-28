@@ -40,6 +40,14 @@ export class OpushkaFlySpell {
         S.sound('gust',P.pos,.65);
     }
 
+    pause() {
+        if(!this.flight.pause()){
+            this.api.hud('Паузин работает только во время полёта');
+            return;
+        }
+        this.api.hud('Паузин · произнесите «Флайн», чтобы продолжить полёт');
+    }
+
     step(dt,P,altitude) {
         const S=this.spells,F=this.flight;
         if(!F.busy){P.magicTilt=0;return null;}

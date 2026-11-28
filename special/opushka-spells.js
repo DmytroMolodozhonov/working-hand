@@ -113,6 +113,7 @@ export const SPELLS = {
     Overgrown: {ru:'Overgrown',kind:'overgrown'},
     OvergrownMaxima: {ru:'Overgrown Maxima',kind:'overgrown'},
     Flight: {ru:'Флайн',kind:'flight'},
+    Pause: {ru:'Паузин',kind:'flight'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -428,6 +429,7 @@ export class OpushkaSpells {
         if(S?.kind==='overgrown'){this.launchOvergrown(name);return;}
         if(S?.kind==='flight'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите полёт');
+            else if(name==='Pause')this.flySpell.pause();
             else this.flySpell.cast();
             return;
         }
