@@ -69,6 +69,7 @@ export const SPELLS = {
     LevitateDuel: { ru: 'Вингардиум Левиоса', kind: 'bolt', speed: 11, color: 0xe7bb69, core: 0xfff4c9, size: 0.041, hp: 0, lift: 3.1, life: 2.5 },
     Wind: { ru: 'Вайнд', kind: 'gust', power: 1 },
     WindImpulse: { ru: 'Wind Impulse', kind: 'impulse' },
+    WindImpulseMaxima: { ru: 'Wind Impulse Maxima', kind: 'impulse' },
     WindMaxima: { ru: 'Вайнд Максима', kind: 'gust', power: 3 },
     Inferno: { ru: 'Инферно', kind: 'fire' },
     Gather: { ru: 'Gather', kind: 'gather' },
@@ -845,7 +846,7 @@ export class OpushkaSpells {
 
     castImpulse(name,origin,direction,caster,mine) {
         const range=IMPULSE[name].r;
-        this.api.airGust?.(origin,direction,1,true,range);
+        this.api.airGust?.(origin,direction,name==='WindImpulseMaxima'?2:1,true,range);
         const door=this.api.village?.()?.impulseDoors(origin,range);
         this.applyAirPush(name,origin,caster,mine,point=>impulsePush(name,origin,point),.6,.66,door,IMPULSE.THING_K);
     }
