@@ -97,7 +97,7 @@ export const SPELLS = {
     Fireworks: { ru:'Фейерверк', kind:'utility' },
     Flourish: { ru:'Flourish', kind:'utility' },
     Fire: { ru:'Fire', kind:'utility' },
-    Firefighting: { ru:'Firefighting', kind:'utility' },
+    Firefighting: { ru:'Firefighting', kind:'vacuum' },
     FirefightingMaxima: { ru:'Firefighting Maxima', kind:'vacuum' },
     Cardilon: { ru:'Кардилон', kind:'utility' },
     SwordStrike: { ru:'Удар мечом', kind:'hit' },
@@ -699,7 +699,6 @@ export class OpushkaSpells {
         if(name==='Up')return this.api.up?.()||false;
         if(name==='SuitUp')return this.api.suitUp?.()||false;
         if(name==='Fire')return this._campfire(o,d);
-        if(name==='Firefighting')return this._douse(o,d);
         if(name==='Fireworks'){
             const p=o.clone().add(new V3(0,1.29,0)).addScaledVector(d,2.1);
             const hues=[0xffb153,0xe27cf1,0x69ddff,0xf0ff9f];
@@ -795,49 +794,23 @@ export class OpushkaSpells {
         fire.flame.material.dispose();
     }
 
-    _douse(o,d) {
-        const end=o.clone().addScaledVector(d,10);
-        const targets=this.campfires.filter(f=>{
-            const center=f.root.position.clone().add(new V3(0,.44,0));
-            return segSphere(o,end,center,.68)!==null&&!this._worldHit(o,center,0);
-        });
-        for(const fire of targets){
-            const p=fire.root.position.clone().add(new V3(0,.33,0));
-            for(let i=0;i<18;i++)this.smoke.spawn(p,new V3(rnd(-.5,.5),rnd(.7,1.7),rnd(-.5,.5)),0xb9c4bb,.1,rnd(.53,.94),{grow:1,alpha:.56});
-            this._removeFire(fire);
-        }
-        const before=this.groundFire.length;
-        this.groundFire=this.groundFire.filter(f=>{
-            if(segSphere(o,end,f.mesh.position,.56)===null||this._worldHit(o,f.mesh.position,0))return true;
-            f.mesh.removeFromParent();f.mesh.material.dispose();return false;
-        });
-        let doused=before!==this.groundFire.length;
-        for(const [id,fire] of this.burning){
-            const center=fire.subject.pos.clone().add(new V3(0,.80,0));
-            const self=fire.target.kind==='me'&&d.y>.7;
-            if(self||segSphere(o,end,center,.58)!==null&&!this._worldHit(o,center,0)){
-                this.burning.delete(id);
-                doused=true;
-            }
-        }
-        return doused||targets.length>0;
-    }
-
     stepDouseSprays(dt) {
         const me=this._myId();
         for(const [by,spray] of this.douseSprays){
             spray.elapsed+=dt;
             spray.tick-=dt;
             const local=by===me, remote=local?null:this.api.remotes().get(by);
+            const max=spray.name==='FirefightingMaxima';
+            const life=max?FIREFIGHT.MAX_LIFE:FIREFIGHT.BURST;
             const interrupted=local ? this.me.dead||this.me.wandOut||this.api.wandHeld?.()===false : !remote||remote.dead||(remote.st&20);
-            if(spray.elapsed>FIREFIGHT.MAX_LIFE||interrupted){
+            if(spray.elapsed>life||interrupted){
                 this.douseSprays.delete(by);
                 continue;
             }
             if(spray.tick>0||spray.elapsed<FIREFIGHT.AT)continue;
             spray.tick=FIREFIGHT.TICK;
             const {o,d,self}=spray;
-            if(!self){
+            if(max&&!self){
                 if(local){const aim=this.aim(false);o.copy(aim.o);d.copy(aim.d);}
                 else{
                     const hand=remote.rig?.fingers?.[remote.rig.activeHand]?.wand;
@@ -847,17 +820,18 @@ export class OpushkaSpells {
                     }
                 }
             }
-            const reach=FIREFIGHT.MAX_REACH*.60*Math.min(1,spray.elapsed/FIREFIGHT.GROW);
-            const limit=self?BURN.UP_R_MAX*.60:reach;
-            const hit=point=>(self?point.distanceToSquared(o)<=limit**2:inCone(o,d,limit,FIREFIGHT.MAX_HALF,point,.25))&&!this._worldHit(o,point,0);
+            const reach=(max?FIREFIGHT.MAX_REACH*Math.min(1,spray.elapsed/FIREFIGHT.GROW):FIREFIGHT.REACH)*.60;
+            const radius=(max?BURN.UP_R_MAX:BURN.UP_R)*.60;
+            const half=max?FIREFIGHT.MAX_HALF:FIREFIGHT.HALF;
+            const hit=point=>(self?point.distanceToSquared(o)<=radius**2:inCone(o,d,reach,half,point,.25))&&!this._worldHit(o,point,0);
             const affected=this.extinguishWhere(hit);
-            if(local&&affected)this._succeeded('FirefightingMaxima');
+            if(local&&affected)this._succeeded(spray.name);
             if(!self){
                 for(const target of this._targets()){
                     const body=target.npc||target.pg;
                     if(!body||target.id===by||spray.pushed.get(body)>spray.elapsed||!hit(target.c))continue;
                     if(target.pg&&this.api.net()?.isClient)continue;
-                    body.vel.addScaledVector(d,FIREFIGHT.MAX_PUSH*.6);
+                    body.vel.addScaledVector(d,(max?FIREFIGHT.MAX_PUSH:FIREFIGHT.PUSH)*.60);
                     spray.pushed.set(body,spray.elapsed+FIREFIGHT.PUSH_EVERY);
                 }
             }
@@ -868,7 +842,7 @@ export class OpushkaSpells {
                 const velocity=o.clone().sub(p).normalize().multiplyScalar(rnd(3,7));
                 this.smoke.spawn(p,velocity,0xc0c8c2,rnd(.14,.37),rnd(.22,.46),{alpha:affected?.42:.26,drag:3,grow:-.24});
             }
-            if(self)this.douseSprays.delete(by);
+            if(self||!max)this.douseSprays.delete(by);
         }
     }
 
@@ -926,7 +900,7 @@ export class OpushkaSpells {
             return;
         }
         if(S.kind==='vacuum'){
-            this.douseSprays.set(by,{o:o.clone(),d:d.clone(),self:d.y>.999,elapsed:0,tick:0,pushed:new Map()});
+            this.douseSprays.set(by,{name,o:o.clone(),d:d.clone(),self:d.y>.999,elapsed:0,tick:0,pushed:new Map()});
             this.sound('gust',o,.55);
             return;
         }
