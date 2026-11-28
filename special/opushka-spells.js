@@ -106,6 +106,7 @@ export const SPELLS = {
     AirBubble: {ru:'Air Bubble',kind:'airBubble'},
     AirBubbleMaxima: {ru:'Air Bubble Maxima',kind:'airBubble'},
     WaveAttack: {ru:'Wave Attack',kind:'wave',stun:1.5},
+    WaveAttackMaxima: {ru:'Wave Attack Maxima',kind:'wave',stun:2.5},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },

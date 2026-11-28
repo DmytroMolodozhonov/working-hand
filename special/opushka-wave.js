@@ -261,7 +261,7 @@ export class OpushkaWave {
             const v=wavePush(w,k),up=v.y,push=Math.hypot(v.x,v.z);
             if(target.kind==='me')S.hurtMe(w.name,dir,w.by,{hp:0,push,up});
             if(target.kind==='friend')net?.sendTo(who,{t:'opwave',mode:'hit',from:'H',who,by:w.by,id:w.id,name:w.name,dir:dir.toArray(),up,push});
-            if(target.kind==='resident')this.api.village().hit(target.npc,0,dir,w.by,{push,up,stun:1.2,hostile:true});
+            if(target.kind==='resident')this.api.village().hit(target.npc,0,dir,w.by,{push,up,stun:this.catalog[w.name].stun,hostile:true});
             if(target.kind==='pig'){
                 target.pg.vel.addScaledVector(dir,push).setY(up);
                 target.pg.ko=Math.max(target.pg.ko||0,1.3);
