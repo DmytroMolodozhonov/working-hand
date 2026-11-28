@@ -118,6 +118,7 @@ export const SPELLS = {
     Flight: {ru:'Флайн',kind:'flight'},
     Pause: {ru:'Паузин',kind:'flight'},
     LetItRain: {ru:'Let it rain',kind:'storm'},
+    ToTheSun: {ru:'To the Sun',kind:'storm'},
     LightningStrike: {ru:'Lightning Strike',kind:'lightning',hp:DAMAGE.LightningStrike,push:8,toss:3,stun:2},
     Thunderwave: {ru:'Thunderwave',kind:'thunder',hp:DAMAGE.Thunderwave,stun:1.2},
     Invisibility: {ru:'Invisibility',kind:'utility'},
@@ -444,6 +445,7 @@ export class OpushkaSpells {
         }
         if(S?.kind==='storm'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
+            else if(name==='ToTheSun')this.weather.castSun();
             else this.weather.cast();
             return;
         }
