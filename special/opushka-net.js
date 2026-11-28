@@ -207,6 +207,12 @@ export class OpushkaNet {
         if(m.t==='opwallrise'){this.spells?.breakthrough?.message(m,net);return;}
         if(m.t==='opair'){this.spells?.airBubble?.message(m,net);return;}
         if(m.t==='opwave'){this.spells?.waves?.message(m,net);return;}
+        if(net.isClient&&m.from==='H'&&m.t==='opovergrown'&&m.who===net.localId&&
+            (m.name==='Overgrown'||m.name==='OvergrownMaxima')&&Array.isArray(m.v)&&m.v.length===3&&
+            m.v.every(v=>Number.isFinite(v)&&Math.abs(v)<=35)){
+            this.spells?.overgrownImpact(m.name,{kind:'me'},new this.api.THREE.Vector3(...m.v),m.by);
+            return;
+        }
         if(m.t==='opcampfire'&&m.from&&m.from!==net.localId){
             const p=this.remotes.get(m.from)?.P.pos;
             if(p&&[m.o,m.d].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite))){

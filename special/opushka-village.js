@@ -411,8 +411,8 @@ export class OpushkaVillage {
         return best;
     }
 
-    windDoor(origin,direction) {
-        const door=this.findDoor(origin,direction,3.5);
+    windDoor(origin,direction,range=3.5) {
+        const door=this.findDoor(origin,direction,range);
         return !!door&&this.toggleDoor(door,origin);
     }
 
@@ -1661,7 +1661,7 @@ export class OpushkaSettlements {
     floor(x,y,z,base) { return this.active.reduce((floor,t)=>t.floor(x,y,z,floor),base); }
     collisionBoxes(x0,x1,z0,z1) { return this.active.flatMap(t=>t.collisionBoxes(x0,x1,z0,z1)); }
     touchDoor(p) { return this.active.some(t=>t.touchDoor(p)); }
-    windDoor(p,d) { return this.active.some(t=>t.windDoor(p,d)); }
+    windDoor(p,d,range) { return this.active.some(t=>t.windDoor(p,d,range)); }
     impulseDoors(p,r) {
         let moved=false;
         for(const town of this.active)if(town.impulseDoors(p,r))moved=true;

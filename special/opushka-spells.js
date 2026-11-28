@@ -36,6 +36,8 @@ import { OpushkaQuake } from './opushka-quake.js';
 import { OpushkaBreakthrough } from './opushka-breakthrough.js';
 import { OpushkaAirBubble } from './opushka-air-bubble.js';
 import { OpushkaWave } from './opushka-wave.js';
+import { overgrownPush, overgrownRange } from '../src/game/Overgrown.js';
+import { playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { isDrawdown } from '../src/game/Drawdown.js';
 import { WHIRL } from '../src/game/WhirlRules.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
@@ -107,6 +109,7 @@ export const SPELLS = {
     AirBubbleMaxima: {ru:'Air Bubble Maxima',kind:'airBubble'},
     WaveAttack: {ru:'Wave Attack',kind:'wave',stun:1.5},
     WaveAttackMaxima: {ru:'Wave Attack Maxima',kind:'wave',stun:2.5},
+    Overgrown: {ru:'Overgrown',kind:'overgrown'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -166,6 +169,7 @@ export class OpushkaSpells {
     constructor(api) {
         this.api = api;
         this.bolts = [];
+        this.scatterFalls=new Map();
         this.successes = new Set();
         this.mana = this.maxMana = MANA.BASE;
         this.clashes = new Map();
@@ -297,7 +301,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Attack'&&this.whirl?.mine)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -417,6 +421,7 @@ export class OpushkaSpells {
             else this.waves.cast(name);
             return;
         }
+        if(S?.kind==='overgrown'){this.launchOvergrown(name);return;}
         if(water){this.castWaterball(name,boost);return;}
         if ((this.me.wandOut || this.api.wandHeld?.() === false) && !building && S.kind !== 'shield' && S.kind!=='fireFlower' && !(this.noHarm&&name==='Fireworks') && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
         if (this.api.knows?.(name) === false) { this.api.hud('Сначала изучите это заклинание со свитка'); return; }
@@ -1229,6 +1234,10 @@ export class OpushkaSpells {
         if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
+        if(SPELLS[m.n].kind==='overgrown'&&this.api.net()?.isHost){
+            const from=this._bodyOf(m.from);
+            if(!from||from.distanceToSquared(o)>3.5**2||d.lengthSq()<.9)return;
+        }
         this.noteInvisibleAction(m.from);
         this._spawn(m.n,o,d,m.from,m.id,false,Number.isFinite(m.reach)?clamp(m.reach,0,DUEL_RANGE.MAX*.52):undefined);
     }
@@ -1241,6 +1250,7 @@ export class OpushkaSpells {
             this.castGust(name,o,d,by,mine);
             return;
         }
+        if(S.kind==='overgrown'){this.castOvergrown(name,o,d,by,mine);return;}
         if(S.kind==='impulse'){
             this.castImpulse(name,o,d,by,mine);
             return;
@@ -1314,6 +1324,94 @@ export class OpushkaSpells {
         this.api.airGust?.(origin,direction,name==='WindImpulseMaxima'?2:1,true,range);
         const door=this.api.village?.()?.impulseDoors(origin,range);
         this.applyAirPush(name,origin,caster,mine,point=>impulsePush(name,origin,point),.6,.66,door,IMPULSE.THING_K);
+    }
+
+    launchOvergrown(name) {
+        const now=performance.now(),net=this.api.net();
+        if(now<(this.nextOvergrown||0))return;
+        if(this.api.knows?.(name)===false){this.api.hud('Сначала изучите это заклинание со свитка');return;}
+        const hand=this.api.wandHand?.()||'R';
+        const side=this.api.wandHeld?.()?hand:[hand,hand==='R'?'L':'R'].find(s=>this.api.armRaised?.(s)!==false);
+        const grip=side&&this.waterGrip(side);
+        if(!grip){this.api.hud('Поднимите руку и направьте её на противников');return;}
+        const cost=this.noHarm?0:SPELL_COST[name];
+        if(this.mana<cost){this.api.hud('Не хватает маны');return;}
+        this.mana-=cost;
+        this.nextOvergrown=now+900;
+        const {p,d}=grip,id=++this._seq;
+        this.castOvergrown(name,p,d,this._myId(),true);
+        net?.send({t:'cast',n:name,id,o:p.toArray(),d:d.toArray()},true);
+    }
+
+    castOvergrown(name,origin,direction,by,mine) {
+        const net=this.api.net(),power=name==='OvergrownMaxima'?2:1;
+        const range=overgrownRange(name),side=new V3(-direction.z,0,direction.x).normalize();
+        this.sound('gust',origin,.64);
+        for(let i=0;i<36*power;i++){
+            const push=direction.clone().multiplyScalar(rnd(2,range*.62))
+                .addScaledVector(side,(i%2?1:-1)*rnd(1,4)*power);
+            push.y+=rnd(1.1,3.2)*power;
+            const at=origin.clone().addScaledVector(direction,rnd(.05,range*.13));
+            this.glow.spawn(at,push,i%3?0x81e26c:0xd7ffb4,rnd(.025,.065),rnd(.4,.86),{grav:2.2,drag:1.9});
+        }
+        const pushAt=point=>{
+            const push=overgrownPush(name,origin,direction,point);
+            return push&&!this._worldHit(origin,point,0)&&!this._shieldHit(origin,point,by)?push:null;
+        };
+        if(mine)this._succeeded(name);
+        if(net?.isClient)return;
+        this.api.village?.()?.windDoor(origin,direction,range);
+        this.api.blowItems?.(point=>pushAt(point)?.multiplyScalar(.72));
+        for(const target of this._targets()){
+            const id=target.id??this._myId();
+            if(target.kind!=='pig'&&id===by)continue;
+            const force=pushAt(target.c);
+            if(!force)continue;
+            if(target.kind==='friend'){
+                net?.sendTo(id,{t:'opovergrown',from:'H',who:id,name,by,v:force.toArray()});
+                continue;
+            }
+            this.overgrownImpact(name,target,force,by);
+        }
+    }
+
+    overgrownImpact(name,target,force,by) {
+        if(SPELLS[name]?.kind!=='overgrown')return;
+        const dir=force.clone().setY(0).normalize(),push=Math.hypot(force.x,force.z),up=force.y;
+        const subject=target.npc||target.pg||this.api.player();
+        const {x,y,z}=subject.pos;
+        const floor=this.api.liftFloor?.(x,z,y+.25)??this.api.groundH(x,z);
+        this.scatterFalls.set(subject,{target,by,floor:Math.max(floor,y),time:0,airborne:false,dir});
+        if(target.kind==='me')this.hurtMe(name,dir,by,{hp:0,push,up});
+        if(target.kind==='resident')this.api.village().hit(subject,0,dir,by,{push,up,stun:.85,hostile:true});
+        if(target.kind==='pig'){
+            subject.vel.addScaledVector(dir,push).setY(up);
+            subject.ko=Math.max(subject.ko||0,1.45);
+            subject.state='ko';
+        }
+    }
+
+    updateScatterFalls(dt) {
+        for(const [body,fall] of this.scatterFalls){
+            if((fall.time+=dt)>9||body.dead||fall.target.kind==='me'&&this.me.dead){
+                this.scatterFalls.delete(body);continue;
+            }
+            const {x,y,z}=body.pos;
+            const floor=this.api.liftFloor?.(x,z,y+.29)??this.api.groundH(x,z);
+            const contact=fall.target.kind==='pig'?y-floor<.12&&body.vel.y<=0:body.grounded;
+            if(!contact){fall.airborne=true;continue;}
+            if(!fall.airborne&&fall.time<.8)continue;
+            this.scatterFalls.delete(body);
+            if(!fall.airborne||this.api.waterAt(x,z)&&y<.05)continue;
+            const damage=playerFallDamage((fall.floor-floor)/.52,{knocked:true},true);
+            if(damage<=0)continue;
+            if(fall.target.kind==='me')this._damage(damage,fall.by);
+            if(fall.target.kind==='resident')this.api.village().hit(body,damage,fall.dir,fall.by);
+            if(fall.target.kind==='pig'){
+                body.hp=Math.max(0,(body.hp??PIG_HP)-damage);
+                if(body.hp===0){body.dead=true;body.ko=1e9;body.deadAt=performance.now();}
+            }
+        }
     }
 
     applyAirPush(name,origin,caster,mine,forceAt,bodyScale,upScale,affected,thingScale=1) {
@@ -1517,6 +1615,7 @@ export class OpushkaSpells {
         this.breakthrough?.update(dt);
         this.airBubble?.update(dt);
         this.waves?.update(dt);
+        if(this.scatterFalls.size)this.updateScatterFalls(dt);
         this.whirl?.update(dt);
         this.fireworks?.update(dt);
         this.stepLift(dt);
