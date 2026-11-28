@@ -178,7 +178,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,

@@ -209,7 +209,7 @@ export class OpushkaLightning {
         return S._worldHit(from,end,0)?.p||end;
     }
 
-    drawBolt(from,to,amplitude) {
+    drawBolt(from,to,amplitude,quiet=false) {
         const S=this.spells,along=to.clone().sub(from),axis=new Vector3(1,0,0);
         if(Math.abs(along.clone().normalize().dot(axis))>.9)axis.set(0,0,1);
         const side=along.clone().cross(axis).normalize(),up=along.clone().cross(side).normalize();
@@ -225,7 +225,6 @@ export class OpushkaLightning {
             this.api.scene.add(mesh);
             this.lines.push({mesh,left:.39+.055*j});
         }
-        S.flash(to,0xdde8ff,8,.42);
-        S.sound('boomMax',to,.82);
+        if(!quiet){S.flash(to,0xdde8ff,8,.42);S.sound('boomMax',to,.82);}
     }
 }

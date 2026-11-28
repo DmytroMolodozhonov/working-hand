@@ -39,6 +39,7 @@ import { OpushkaWave } from './opushka-wave.js';
 import { OpushkaFlySpell } from './opushka-fly-spell.js';
 import { OpushkaStorm } from './opushka-storm.js';
 import { OpushkaLightning } from './opushka-lightning.js';
+import { OpushkaThunderwave } from './opushka-thunderwave.js';
 import { overgrownPush, overgrownRange } from '../src/game/Overgrown.js';
 import { playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { isDrawdown } from '../src/game/Drawdown.js';
@@ -118,6 +119,7 @@ export const SPELLS = {
     Pause: {ru:'Паузин',kind:'flight'},
     LetItRain: {ru:'Let it rain',kind:'storm'},
     LightningStrike: {ru:'Lightning Strike',kind:'lightning',hp:DAMAGE.LightningStrike,push:8,toss:3,stun:2},
+    Thunderwave: {ru:'Thunderwave',kind:'thunder',hp:DAMAGE.Thunderwave,stun:1.2},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -211,6 +213,7 @@ export class OpushkaSpells {
         this.flySpell=new OpushkaFlySpell(this);
         this.weather=new OpushkaStorm(this);
         this.lightning=new OpushkaLightning(this);
+        this.thunderwave=new OpushkaThunderwave(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -447,6 +450,11 @@ export class OpushkaSpells {
         if(S?.kind==='lightning'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
             else this.lightning.cast();
+            return;
+        }
+        if(S?.kind==='thunder'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
+            else this.thunderwave.cast();
             return;
         }
         if(water){this.castWaterball(name,boost);return;}
@@ -1246,7 +1254,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(!SPELLS[name]||['context','wallrise','quake','airBubble','wave','flight','storm','lightning'].includes(SPELLS[name].kind))return false;
+        if(!SPELLS[name]||['context','wallrise','quake','airBubble','wave','flight','storm','lightning','thunder'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1259,7 +1267,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning','thunder'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         if(SPELLS[m.n].kind==='overgrown'&&this.api.net()?.isHost){
@@ -1645,6 +1653,7 @@ export class OpushkaSpells {
         this.waves?.update(dt);
         this.weather?.update(dt);
         this.lightning?.update(dt);
+        this.thunderwave?.update();
         if(this.scatterFalls.size)this.updateScatterFalls(dt);
         this.whirl?.update(dt);
         this.fireworks?.update(dt);

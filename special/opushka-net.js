@@ -212,6 +212,7 @@ export class OpushkaNet {
         if(m.t==='opwave'){this.spells?.waves?.message(m,net);return;}
         if(m.t==='opstorm'){this.spells?.weather?.message(m,net);return;}
         if(m.t==='oplightning'){this.spells?.lightning?.message(m,net);return;}
+        if(m.t==='opthunder'){this.spells?.thunderwave?.message(m,net);return;}
         if(net.isClient&&m.from==='H'&&m.t==='opovergrown'&&m.who===net.localId&&
             (m.name==='Overgrown'||m.name==='OvergrownMaxima')&&Array.isArray(m.v)&&m.v.length===3&&
             m.v.every(v=>Number.isFinite(v)&&Math.abs(v)<=35)){
