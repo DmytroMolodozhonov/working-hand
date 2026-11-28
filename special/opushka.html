@@ -173,7 +173,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,
@@ -201,6 +201,24 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:max=>inventory?.liquidateHeld(max),wandOwned:()=>!!inventory?.wandItem,liquidateGround,
   pressTerrain,applySubsidence,quakeTerrain,pose:()=>zns.live()?zns.raw:null,inventory:()=>inventory,flaskSand,
+  wallWorld:{
+    floor:(x,z,y)=>caves?.floor(x,z,y+.35)??groundH(x,z),
+    wet:(x,y,z)=>y<.04&&!!waterAt(x,z),
+    material:(x,y,z)=>groundH(x,z)-y>.52?(caveSediment(x,z)?BLOCK.DIRT:BLOCK.STONE):
+        SAND[sandNode(x,z)]?BLOCK.SAND:y>56?BLOCK.SNOW:townPath(x,z)?BLOCK.DIRT:BLOCK.GRASS,
+    blocked:(x,y,z)=>Math.abs(x)>618||Math.abs(z)>618||surfaceDensity(x,y,z)>.075||
+        !!village?.collisionBoxes(x-.4,x+.4,z-.4,z+.4).some(b=>y>b.minY&&y<b.maxY)||
+        wallTreeAt(x,y,z)||
+        rocksAll().some(r=>r.c.distanceToSquared(_wallPoint.set(x,y,z))<(r.r+.2)**2),
+  },
+  raiseWallItems:cell=>{
+    for(const {model,body} of inventory?.loose||[]){
+      const p=model.position;
+      if(Math.abs(p.x-cell.x)>.55||Math.abs(p.z-cell.z)>.55||p.y<cell.y-.13||p.y>cell.y+.75)continue;
+      p.y+=1;
+      body?.wake();
+    }
+  },
   cauldronFloor:(x,z,y)=>bodyWorld.floor(x,z,y),
   cauldronBlocked:(point,r)=>!!village?.collisionBoxes(point.x-r,point.x+r,point.z-r,point.z+r).some(b=>b.maxY>point.y+.22&&b.minY<point.y+1.5),
   stripMe:()=>inventory?.stripArmor(),
@@ -1576,6 +1594,7 @@ function updateShadow(){
 const spawnPoint=new V3(MEADOW[0]-4,0,MEADOW[1]+14);
 const player={walkYaw:0,camDrive:false,pos:spawnPoint.clone(),yaw:0,pitch:-0.02,vel:new V3(),bob:0,stepT:0,vy:0,grounded:true,landT:0,faceYaw:0,view:params.get('view')||'first',camPos:new V3(),camInit:false};
 const keys={};let pointerLocked=false,playing=false,started=false;
+const _wallPoint=new V3();
 function collide(p){
   if(p.y<groundH(p.x,p.z)-1.25)return;
   for(const i of nearList){if(FELL[i]&&!fallen.some(f=>f.i===i&&f.stump))continue;const dx=p.x-TX[i],dz=p.z-TZ[i];const tv=treeVar[TV[i]];const rr=tv.g.trunk*TS[i]*1.6+0.3;const d2=dx*dx+dz*dz;
@@ -1631,9 +1650,10 @@ function updatePlayer(dt){
     else if(caves.canStand(oldX,p.y,p.z,head)){p.x=oldX;player.vel.x=0;}
     else{p.x=oldX;p.z=oldZ;player.vel.x=player.vel.z=0;}
   }
-  if(village||spells.waterball?.drops.length||spells.waterball?.forms.frozen.length||spells.cauldrons?.list.size){
+  if(village||spells.waterball?.drops.length||spells.waterball?.forms.frozen.length||spells.cauldrons?.list.size||spells.breakthrough?.cells.size){
     const blocked=(x,z)=>village?.solidAt(x,p.y,z)||village?.bodyBlocked(oldX,oldZ,x,p.y,z,head)||spells.waterball?.iceBlocks(oldX,oldZ,x,p.y,z)||
-      spells.cauldrons?.boxes(x-.24,x+.24,z-.24,z+.24).some(b=>p.y<b.maxY-.08&&p.y+head>b.minY+.03);
+      spells.cauldrons?.boxes(x-.24,x+.24,z-.24,z+.24).some(b=>p.y<b.maxY-.08&&p.y+head>b.minY+.03)||
+      spells.breakthrough?.blocks(x,p.y,z,.24,head);
     if(blocked(p.x,p.z)){
       if(!blocked(p.x,oldZ)){p.z=oldZ;player.vel.z=0;}
       else if(!blocked(oldX,p.z)){p.x=oldX;player.vel.x=0;}
@@ -1643,7 +1663,8 @@ function updatePlayer(dt){
   const outdoors=groundH(p.x,p.z);
   const terrainFloor=caves?.floor(p.x,p.z,p.y)??outdoors;
   const terrainOrIce=spells.waterball?.iceFloor(p.x,p.z,p.y,terrainFloor)??terrainFloor;
-  const solidGround=village?.floor(p.x,p.y,p.z,terrainOrIce)??terrainOrIce;
+  const floorWithHouses=village?.floor(p.x,p.y,p.z,terrainOrIce)??terrainOrIce;
+  const solidGround=spells.breakthrough?.floor(p.x,p.y,p.z,floorWithHouses,.38)??floorWithHouses;
   spells.stepWaterWalk(dt,player);
   const wets=waterAt(p.x,p.z);
   const surface=spells.waterWalk&&wets&&(!caves?.tile(p.x,p.z)||caves.canStand(p.x,0,p.z,head)) ?
@@ -2313,7 +2334,8 @@ function animateMannequin(c,dt,speed,P){
   const stride=lerp(1.3,2.75,run)*lerp(1,0.75,crouch),beta=lerp(0.6,0.36,run);
   const footFloor=(x,z)=>{
     const base=caves?.floor(x,z,P.pos.y)??groundH(x,z);
-    const h=village?.floor(x,P.pos.y,z,base)??base;
+    const withHouses=village?.floor(x,P.pos.y,z,base)??base;
+    const h=spells.breakthrough?.floor(x,P.pos.y,z,withHouses,.36)??withHouses;
     return h>P.pos.y+0.6&&P.pos.y<groundH(P.pos.x,P.pos.z)-1.25?P.pos.y:h;
   };
   const g0=footFloor(P.pos.x,P.pos.z);const t=U.uTime.value;
@@ -2612,6 +2634,9 @@ function makeScrollReader(){
 function makeTown(site,starter){
   const origin=new V3(site.x,0,site.z);
   const town=new OpushkaVillage({scene,ground:groundH,foundationGround:(x,z)=>groundH(x,z,originalHeights),player:()=>player,
+    wallBlocked:(x,y,z,r)=>spells.breakthrough?.blocks(x,y,z,r,1.55),
+    wallFloor:(x,y,z,base)=>spells.breakthrough?.floor(x,y,z,base,.38)??base,
+    wallTrace:(a,b)=>spells.breakthrough?.trace(a,b,0),
     spawn:starter?spawnPoint.clone().setY(groundH(spawnPoint.x,spawnPoint.z,originalHeights)):new V3(site.x,groundH(site.x,site.z+14),site.z+14),avatar:buildAvatar,
     dust:(...args)=>spells.masonryDust(...args),talk:()=>village,animate:animateAvatar,camera:()=>camera,notify:gameNotify,sound:(cue,pos)=>spells.sound(cue==='door'?'creak':cue,pos,.55),audio:()=>audio.ctx,body:(id)=>spells._bodyOf(id),cast:(person,target,name)=>spells.castResident(person,target,name),
     strike:(knight,target,dir,hp,push)=>{
@@ -2636,9 +2661,11 @@ function makeTown(site,starter){
 const bodyWorld={
   floor:(x,z,y)=>{
     const base=caves?.floor(x,z,y)??groundH(x,z);
-    return village?.floor(x,y-.29,z,base)??base;
+    const townFloor=village?.floor(x,y-.29,z,base)??base;
+    return spells.breakthrough?.floor(x,y-.29,z,townFloor,.38)??townFloor;
   },
-  boxes:(loX,hiX,loZ,hiZ)=>[...(village?.collisionBoxes(loX,hiX,loZ,hiZ)||[]),...(spells.cauldrons?.boxes(loX,hiX,loZ,hiZ)||[])],
+  boxes:(loX,hiX,loZ,hiZ)=>[...(village?.collisionBoxes(loX,hiX,loZ,hiZ)||[]),
+    ...(spells.cauldrons?.boxes(loX,hiX,loZ,hiZ)||[]),...(spells.breakthrough?.boxes(loX,hiX,loZ,hiZ)||[])],
 };
 function tipAvatar(rig,state,direction,force){
   if(!rig)return;
@@ -2896,6 +2923,26 @@ function treesNear(){if(_trF===U.uTime.value)return _trees;_trF=U.uTime.value;_t
   return _trees;
 }
 function rocksAll(){if(_rocks.length!==RN){_rocks.length=0;for(let i=0;i<RN;i++)_rocks.push({c:new V3(RX[i],RY[i]+RS[i]*0.25,RZ[i]),r:RS[i]*0.85});}return _rocks;}
+let _wallTreeCount=-1;
+const _wallTrees=new Map();
+function wallTreeAt(x,y,z){
+  if(TN!==_wallTreeCount){
+    _wallTreeCount=TN;
+    _wallTrees.clear();
+    for(let i=0;i<TN;i++){
+      const bx=Math.floor(TX[i]/8),bz=Math.floor(TZ[i]/8),key=bx+':'+bz;
+      if(!_wallTrees.has(key))_wallTrees.set(key,[]);
+      _wallTrees.get(key).push(i);
+    }
+  }
+  for(let bx=Math.floor((x-3)/8);bx<=Math.floor((x+3)/8);bx++)
+    for(let bz=Math.floor((z-3)/8);bz<=Math.floor((z+3)/8);bz++)
+      for(const i of _wallTrees.get(bx+':'+bz)||[]){
+        const type=treeVar[TV[i]],r=.5+type.g.trunk*TS[i];
+        if(!FELL[i]&&Math.abs(TX[i]-x)<r&&Math.abs(TZ[i]-z)<r&&y>TY[i]-.5&&y<TY[i]+type.g.H*TS[i])return true;
+      }
+  return false;
+}
 /* ============================== WINGED PIGS ============================== */
 const pigs=[];let pigShared=null;
 function makeFeatherTex(){
@@ -3068,7 +3115,11 @@ function updatePigs(dt){
       pg.walkT=(pg.walkT||0)-dt;
       if(pg.walkT<=0){if(pg.r()<0.45){const a=pg.r()*Math.PI*2;pg.target.set(pg.pos.x+Math.cos(a)*(2+pg.r()*5),0,pg.pos.z+Math.sin(a)*(2+pg.r()*5));if(forestAt(pg.target.x,pg.target.z)>0.4)pg.target.set(MEADOW[0],0,MEADOW[1]);}else pg.target.copy(pg.pos);pg.walkT=2+pg.r()*4;}
       const to=new V3(pg.target.x-pg.pos.x,0,pg.target.z-pg.pos.z);const d=to.length();const v=d>0.3?0.7*slowFactor(pg):0;
-      if(v>0){to.normalize();const ny=Math.atan2(to.x,to.z);pg.yaw+=wrapA(ny-pg.yaw)*(1-Math.exp(-dt*3));pg.pos.x+=Math.sin(pg.yaw)*v*dt;pg.pos.z+=Math.cos(pg.yaw)*v*dt;}
+      if(v>0){to.normalize();const ny=Math.atan2(to.x,to.z);pg.yaw+=wrapA(ny-pg.yaw)*(1-Math.exp(-dt*3));
+        const x=pg.pos.x+Math.sin(pg.yaw)*v*dt,z=pg.pos.z+Math.cos(pg.yaw)*v*dt;
+        if(spells.breakthrough?.blocks(x,pg.pos.y,z,.45*pg.sc,.8))pg.walkT=0;
+        else{pg.pos.x=x;pg.pos.z=z;}
+      }
       pg.walk=lerp(pg.walk,v>0?1:0,1-Math.exp(-dt*5));pg.pos.y=groundH(pg.pos.x,pg.pos.z);spr(pg.roll,0,dt,2,0.8);pg.pitch=lerp(pg.pitch,0,1-Math.exp(-dt*4));
       if(pg.stateT<0||(dPlayer<4&&player.pos.y<pg.pos.y+2)){if(dPlayer<4)audio.oink&&audio.oink(pg,1.4);pg.state='takeoff';pg.vel.set(Math.sin(pg.yaw)*2,3,Math.cos(pg.yaw)*2);pg.stateT=15+pg.r()*25;}
       flap=0;
@@ -3200,6 +3251,7 @@ function sceneSnapshot(){
     flourish:spells.flourish?.snapshot(),
     flasks:spells.flasks?.snapshot(),
     cauldrons:spells.cauldrons?.snapshot(),
+    walls:spells.breakthrough?.snapshot(),
     towns:{...savedState?.towns,...Object.fromEntries(village.active.map(town=>[town.id,town.snapshot()]))},
   }};
 }
@@ -3326,7 +3378,7 @@ async function init(){
     }
     prog(0.95,'Компиляция шейдеров');await nextFrame();
     updateGrass(camera.position);updateTrees();updateShadow();
-    buildStumps();spells.init();spells.flourish.restore(savedState?.flourish);spells.flasks.restore(savedState?.flasks);spells.cauldrons.restore(savedState?.cauldrons);renderer.compile(scene,camera);renderFrame();
+    buildStumps();spells.init();spells.flourish.restore(savedState?.flourish);spells.flasks.restore(savedState?.flasks);spells.cauldrons.restore(savedState?.cauldrons);spells.breakthrough.restore(savedState?.walls);renderer.compile(scene,camera);renderFrame();
     mpNet.start();
     prog(1,'Готово');$('#status').textContent='Лес готов. Нажми, чтобы войти.';$('#go').disabled=false;started=true;window.__ready=true;
     if(saveRecord){

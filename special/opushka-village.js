@@ -833,7 +833,7 @@ export class OpushkaVillage {
         const at=a.clone(),to=b.clone();
         at.y+=1.05;to.y+=1.05;
         const hit=this.trace(at,to,0);
-        return !!hit&&hit.t<.98;
+        return !!(hit&&hit.t<.98||this.api.wallTrace?.(at,to)?.t<.98);
     }
 
     schedule(person){
@@ -1470,7 +1470,17 @@ export class OpushkaVillage {
             person.alert = Math.max(0, person.alert - dt);
             person.castDelay = Math.max(0, person.castDelay - dt);
             person.raise = Math.max(0, person.raise - dt);
+            person.wallPose=Math.max(0,(person.wallPose||0)-dt);
             rig.arms.dirs.R.ok = person.raise > 0;
+            if(person.mage){
+                rig.arms.dirs.L.ok=person.wallPose>0;
+                if(person.wallPose>0)for(const side of ['L','R']){
+                    const arm=rig.arms.dirs[side],spread=side==='L'?.21:-.21;
+                    arm.ok=true;
+                    arm.u.set(spread,.06+(1-person.wallPose/.72)*.88,.62).normalize();
+                    arm.f.set(spread,.3+(1-person.wallPose/.72)*.9,.51).normalize();
+                }
+            }
             person.landT = Math.max(0, person.landT - dt);
             person.mana = Math.min(person.maxMana, person.mana + dt * 2.1);
             if (rig.limp) {
@@ -1517,11 +1527,12 @@ export class OpushkaVillage {
             if (person.hurt <= 0) vel.copy(goal);
             else vel.multiplyScalar(Math.exp(-dt * 2.6));
             const nx = pos.x + vel.x * dt, nz = pos.z + vel.z * dt;
-            const floor = this.floor(nx, pos.y, nz, this.api.ground(nx, nz));
+            const base=this.floor(nx,pos.y,nz,this.api.ground(nx,nz));
+            const floor=this.api.wallFloor?.(nx,pos.y,nz,base)??base;
             const bodyInWay = blocksBody(pos.x,pos.z,nx,pos.y,nz,player,HERO.BODY_H,profile.bodyRadius);
             if (bodyInWay) {
                 vel.multiplyScalar(0.15);
-            } else if (!this.solidAt(nx, pos.y, nz) && floor - pos.y < 0.66) {
+            } else if (!this.solidAt(nx, pos.y, nz)&&!this.api.wallBlocked?.(nx,pos.y,nz,profile.bodyRadius)&&floor - pos.y < 0.66) {
                 person.obstruction=0;
                 if (floor - pos.y > 0.2 && person.grounded) {
                     person.vy = 2.7; person.grounded = false; person.airStyle = 'leap';
@@ -1542,7 +1553,8 @@ export class OpushkaVillage {
                 }
             }
             if (person.grounded) {
-                const footing = this.floor(pos.x, pos.y, pos.z, this.api.ground(pos.x, pos.z));
+                const base=this.floor(pos.x,pos.y,pos.z,this.api.ground(pos.x,pos.z));
+                const footing=this.api.wallFloor?.(pos.x,pos.y,pos.z,base)??base;
                 if (pos.y - footing > 0.34) person.grounded = false;
                 else pos.y = footing;
             }

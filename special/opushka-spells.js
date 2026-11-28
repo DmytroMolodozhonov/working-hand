@@ -33,6 +33,7 @@ import { OpushkaDrawdown } from './opushka-drawdown.js';
 import { OpushkaFlasks } from './opushka-flasks.js';
 import { OpushkaCauldrons } from './opushka-cauldrons.js';
 import { OpushkaQuake } from './opushka-quake.js';
+import { OpushkaBreakthrough } from './opushka-breakthrough.js';
 import { isDrawdown } from '../src/game/Drawdown.js';
 import { WHIRL } from '../src/game/WhirlRules.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
@@ -98,6 +99,7 @@ export const SPELLS = {
     CreateCauldron: {ru:'Create a Cauldron',kind:'utility'},
     Earthquake: {ru:'Earthquake',kind:'quake',hp:DAMAGE.Earthquake,push:3,toss:4,stun:1.5},
     EarthquakeMaxima: {ru:'Earthquake Maxima',kind:'quake',hp:DAMAGE.EarthquakeMaxima,push:5,toss:6,stun:2.5},
+    Breakthrough: {ru:'Breakthrough',kind:'wallrise'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -184,6 +186,7 @@ export class OpushkaSpells {
         this.flasks=new OpushkaFlasks(this);
         this.cauldrons=new OpushkaCauldrons(this);
         this.quake=new OpushkaQuake(this,SPELLS);
+        this.breakthrough=new OpushkaBreakthrough(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -284,7 +287,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Attack'&&this.whirl?.mine)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -387,6 +390,11 @@ export class OpushkaSpells {
         if(S?.kind==='quake'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
             else this.quake.cast(name);
+            return;
+        }
+        if(S?.kind==='wallrise'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
+            else this.breakthrough.cast(name);
             return;
         }
         if(water){this.castWaterball(name,boost);return;}
@@ -1184,7 +1192,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(!SPELLS[name]||SPELLS[name].kind==='context')return false;
+        if(!SPELLS[name]||['context','wallrise','quake'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1197,7 +1205,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         this.noteInvisibleAction(m.from);
@@ -1485,6 +1493,7 @@ export class OpushkaSpells {
         this.flasks?.update(dt);
         this.cauldrons?.update(dt);
         this.quake?.update(dt);
+        this.breakthrough?.update(dt);
         this.whirl?.update(dt);
         this.fireworks?.update(dt);
         this.stepLift(dt);
@@ -1821,7 +1830,8 @@ export class OpushkaSpells {
     /** The trees' trunks, the rocks, the ground between a and b → {t, p, kind, n} */
     _worldHit(a, b, rad, hitWater = false) {
         let best = null;
-        const house = this.api.village?.()?.trace(a, b, rad);
+        const building = this.api.village?.()?.trace(a, b, rad), wall=this.breakthrough?.trace(a,b,rad);
+        const house=building&&(!wall||building.t<wall.t)?building:wall;
         if (hitWater && (a.y >= 0) !== (b.y >= 0)) {
             const t = a.y / (a.y - b.y), point = a.clone().lerp(b, t);
             if (this.api.waterAt(point.x, point.z)) best = { t, p: point, kind: 'water', n: new V3(0, 1, 0) };
@@ -2047,6 +2057,12 @@ export class OpushkaSpells {
         if(b.mine)this._succeeded(b.name);
         this.api.loot?.()?.blast(p,R,b.by);
         this.cauldrons?.blast(p,R*soft);
+        const cover=new Set();
+        if(this.breakthrough?.cells.size)for(const target of this._targets()){
+            if(target.c.distanceToSquared(p)<(R+1.6)**2&&this.breakthrough.trace(p,target.c,0))
+                cover.add(target.id??target.pg??this._myId());
+        }
+        this.breakthrough?.blast(p,R*soft);
         this.waterball?.shatter(p,R*soft);
         const G = this.glow, Sm = this.smoke;
         if (water) this.waterBurst(p, R, soft);
@@ -2096,6 +2112,7 @@ export class OpushkaSpells {
         if (village) {
             const alarm = water ? new Set() : village.blast(p, 2.4 * pw * soft, R);
             for (const npc of village.people) {
+                if(cover.has(npc.id))continue;
                 const d = npc.pos.clone().add(new V3(0, 0.9, 0)).distanceTo(p);
                 if (d < reach || alarm.has(npc.home.id)) {
                     const force = Math.max(0, 1 - d / reach);
@@ -2106,12 +2123,12 @@ export class OpushkaSpells {
                 }
             }
         }
-        if (dMe < reach && !this.me.dead) {
+        if (dMe < reach && !this.me.dead && !cover.has(this._myId())) {
             const k = 1 - dMe / reach, shielded = this.shields.some((s) => s.by === this._myId() && (s.sphere || _w.copy(p).sub(s.pos).dot(s.dir) > 0));
             const dir = _w.set(P.pos.x - p.x, 0, P.pos.z - p.z).normalize();
             this.hurtMe(b.name, dir, b.by, { hp: BLAST.PEAK * pw * k * soft * (shielded ? 0.25 : 1), push: (9 + 9 * pw) * k * soft * (shielded ? 0.3 : 1), up: (5 + 2 * pw) * k * soft });
         }
-        this.api.pigs.forEach((pg, i) => { const d = pg.pos.distanceTo(p); if (d < reach * 1.3) this._pigHit(i, b.name, _w.copy(pg.pos).sub(p).normalize().clone(), 1 - d / (reach * 1.3)); });
+        this.api.pigs.forEach((pg, i) => { const d = pg.pos.distanceTo(p); if (!cover.has(pg)&&d < reach * 1.3) this._pigHit(i, b.name, _w.copy(pg.pos).sub(p).normalize().clone(), 1 - d / (reach * 1.3)); });
     }
 
     waterBurst(p, radius, strength = 1) {

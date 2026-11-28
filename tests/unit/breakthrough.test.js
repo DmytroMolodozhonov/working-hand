@@ -9,6 +9,106 @@ import { firstSpellGain } from '../../src/game/Mana.js';
 import { SCROLL_WEIGHTS } from '../../src/game/ItemTypes.js';
 import { BLOCK } from '../../src/world/Terrain.js';
 import { breakthroughPlan, columnMaterial, columnHeight, wallMaterial, BREAKTHROUGH } from '../../src/game/Breakthrough.js';
+import { breakthroughColumns, OpushkaBreakthrough } from '../../special/opushka-breakthrough.js';
+import { knowsCardilon } from '../../src/game/CardilonRules.js';
+
+test('Opushka seats the wall on the actual cave floor and stops it at the roof', () => {
+    const caster = new THREE.Vector3(0, -6.4, 0);
+    const direction = new THREE.Vector3(0, 0, 1);
+    const world = {
+        floor: (x, z) => -6.4 + x * .12,
+        material: () => BLOCK.STONE,
+        blocked: (x, y) => y > -3.8,
+        wet: x => x === 1,
+    };
+    const plan = breakthroughColumns(caster, direction, false, world);
+    assert.ok(plan.cells.length > 0);
+    for (const cell of plan.cells) {
+        assert.notEqual(cell.x, 1);
+        assert.equal(cell.material, BLOCK.STONE);
+        assert.equal(cell.y, world.floor(cell.x, cell.z) + cell.index);
+        assert.ok(cell.y + .9 <= -3.8);
+    }
+    assert.deepEqual(breakthroughColumns(caster, direction, false, { ...world, wet: () => true }), { why: 'water' });
+});
+
+test('Opushka guests restore authoritative wall cells and ignore edits sent by other guests', () => {
+    const host = new OpushkaBreakthrough({ api: { scene: new THREE.Scene() } });
+    const guest = new OpushkaBreakthrough({ api: { scene: new THREE.Scene() } });
+    const cells = [{ x: 4, y: 2.4, z: 2, material: BLOCK.STONE }];
+    const outbound = [];
+    host.restore(cells);
+    host.sync('guest', { sendTo: (id, m) => outbound.push([id, m]) });
+    assert.equal(outbound[0][0], 'guest');
+    const [id, update] = outbound[0];
+    guest.message({ ...update, from: id }, { isClient: true });
+    assert.equal(guest.cells.size, 0);
+    guest.message(update, { isClient: true });
+    assert.deepEqual(guest.snapshot(), host.snapshot());
+    assert.equal(guest.trace(new THREE.Vector3(2, 3, 2), new THREE.Vector3(6, 3, 2), 0).kind, 'wallrise');
+    guest.message({ from: 'H', mode: 'cells', add: [], remove: cells }, { isClient: true });
+    assert.equal(guest.cells.size, 0);
+});
+
+test('Opushka debits a guest once and reuses the host decision for retries', () => {
+    const origin = new THREE.Vector3(0, 2, 0), requests = [], messages = [];
+    const wallWorld = {
+        floor: () => 2, wet: () => false, material: () => BLOCK.DIRT, blocked: () => false,
+    };
+    const host = new OpushkaBreakthrough({
+        api: { scene: new THREE.Scene(), wallWorld, player: () => ({ pos: origin }) },
+        _bodyOf: () => origin, sound() {}, shake: 0,
+    });
+    const client = { isClient: true, send: m => requests.push(m) };
+    const spells = {
+        api: { scene: new THREE.Scene(), player: () => ({ pos: origin, yaw: 0 }), net: () => client },
+        mana: 40, maxMana: 40, _seq: 0, _succeeded() {},
+    };
+    const guest = new OpushkaBreakthrough(spells);
+    guest.release('Breakthrough');
+    guest.release('Breakthrough');
+    assert.equal(spells.mana, 30);
+    assert.equal(requests.length, 1);
+    const hostNet = { isHost: true, send() {}, sendTo: (id, m) => messages.push(m) };
+    const packet = { ...requests[0], from: 'guest' };
+    host.message(packet, hostNet);
+    host.message(packet, hostNet);
+    assert.equal(host.jobs.length, 1);
+    assert.deepEqual(messages[0], messages[1]);
+    assert.equal(messages[0].ok, true);
+    guest.message(messages[0], client);
+    assert.equal(guest.payment, null);
+    assert.equal(spells.mana, 30);
+});
+
+test('Opushka gives a mage without Cardilon time to react before raising a defense', () => {
+    const origin = new THREE.Vector3(0, 2, 0);
+    const mage = {
+        id: Array.from({ length: 60 }, (_, i) => 'weak-' + i)
+            .find(id => !knowsCardilon({ id, role: 'novice' })),
+        mage: true, rig: {}, profile: { role: 'wizard' }, maxMana: 60, mana: 30,
+        pos: origin, yaw: 0, castDelay: 0,
+    };
+    const expert = { ...mage, id: 'advisor', profile: { role: 'vizier' } };
+    const spells = {
+        api: { scene: new THREE.Scene(), village: () => ({ people: [mage, expert] }), player: () => ({ pos: origin }) },
+        bolts: [{ by: 'attacker', name: 'Bombardo', p: new THREE.Vector3(0, 3.25, -15), v: new THREE.Vector3(0, 0, 10), S: { power: 1 } }],
+        _worldHit: () => null, sound() {}, shake: 0,
+    };
+    const wall = new OpushkaBreakthrough(spells);
+    wall.prepare = () => ({ center: new THREE.Vector3(0, 2, -4), cells: [] });
+    wall.defend(.1);
+    assert.equal(wall.jobs.length, 0);
+    spells.bolts[0].p.z = -4;
+    wall.defend(2);
+    assert.equal(wall.jobs.length, 0);
+    spells.bolts[0].p.z = -15;
+    wall.defend(2);
+    assert.equal(wall.jobs.length, 1);
+    assert.equal(mage.mana, 20);
+    assert.ok(mage.wallPose > 0);
+    assert.equal(expert.mana, 30);
+});
 
 test('Breakthrough remains the only word and scroll; old knowledge and scrolls migrate', async () => {
     const { knows, scrollKey, knownScrollKeys } = await import('../../src/game/SpellBook.js');

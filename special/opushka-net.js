@@ -66,6 +66,7 @@ export class OpushkaNet {
             this.api.sandSync?.(id);
             this.api.drawdownSync?.(id);
             this.spells?.cauldrons?.sync(id);
+            this.spells?.breakthrough?.sync(id,net);
         });
         net.on('disconnected', ({ reason }) => { this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
@@ -202,6 +203,7 @@ export class OpushkaNet {
         if (m.t === 'cast' && m.from !== net.localId) { this.spells?.netCast(m); return; }
         if(m.t==='opcauldron'){this.spells?.cauldrons?.message(m,net);return;}
         if(m.t==='opquake'){this.spells?.quake?.message(m,net);return;}
+        if(m.t==='opwallrise'){this.spells?.breakthrough?.message(m,net);return;}
         if(m.t==='opcampfire'&&m.from&&m.from!==net.localId){
             const p=this.remotes.get(m.from)?.P.pos;
             if(p&&[m.o,m.d].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite))){
