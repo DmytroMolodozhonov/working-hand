@@ -257,6 +257,10 @@ export class OpushkaNet {
             }
             return;
         }
+        if(net.isHost&&m.t==='opclash-maxima'&&typeof m.id==='string'){
+            this.spells?.duelMaxima(m.id,m.from);
+            return;
+        }
         if (net.isClient && m.from === 'H' && m.t === 'opclash') { this.spells?.netClash(m); return; }
         if (net.isClient && m.from === 'H' && m.t === 'opimpact' && m.who === net.localId && Array.isArray(m.dir) && m.dir.every(Number.isFinite)) {
             this.spells?.hurtMe(m.spell, new this.api.THREE.Vector3(...m.dir), m.by);

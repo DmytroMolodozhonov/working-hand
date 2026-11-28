@@ -71,6 +71,28 @@ test('the host turns opposing charges into a single synchronized beam clash', ()
     assert.equal(spells.api.scene.children.length, 0);
 });
 
+test('duel Maxima charges the caster and the host counts each participant independently', () => {
+    const messages=[];
+    const network={isHost:true,localId:'H',send:message=>messages.push(message)};
+    const spells=new OpushkaSpells({net:()=>network,hud() {}});
+    spells.flash=()=>{};
+    spells.sound=()=>{};
+    spells.mana=15;
+    const duel={a:{by:'H'},b:{by:'guest'},time:0,point:new Vector3()};
+    spells.clashes.set('duel',duel);
+    spells.castMaxima();
+    spells.castMaxima();
+    assert.equal(spells.mana,10);
+    assert.equal(duel.boostA,1);
+    assert.equal(spells.duelMaxima('duel','spectator'),false);
+    assert.equal(spells.duelMaxima('duel','guest'),true);
+    assert.equal(spells.duelMaxima('duel','guest'),false);
+    duel.time=3;
+    assert.equal(spells.duelMaxima('duel','guest'),true);
+    assert.equal(duel.boostB,2);
+    assert.deepEqual(messages.map(({mode,by})=>[mode,by]),[['maxima','H'],['maxima','guest'],['maxima','guest']]);
+});
+
 test('Accentric applies half-second damage ticks, caps damage and clears the visual haze', () => {
     const player = { pos: new Vector3() };
     const spells = new OpushkaSpells({

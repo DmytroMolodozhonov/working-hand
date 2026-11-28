@@ -39,7 +39,7 @@ import { DUEL_RANGE, duelRange, emptyRange } from '../src/game/DuelRange.js';
 import { DAMAGE } from '../src/game/Damage.js';
 import { MANA, FIRST_SPELL } from '../src/game/Mana.js';
 import { SPELL_COST } from '../src/game/SpellCosts.js';
-import { CLASH, DUEL, clashPush } from '../src/game/Duel.js';
+import { CLASH, DUEL, clashPush, maximaPush } from '../src/game/Duel.js';
 import { segmentToSegment } from '../src/game/SegmentContact.js';
 import { aimOffset, steadyDir, applyAimOffset } from '../src/game/AimHold.js';
 import { WIND_RING, isWindRing, windRingPush } from '../src/game/WindRing.js';
@@ -83,6 +83,7 @@ export const SPELLS = {
     Accentric: {ru:'Accentric',kind:'bolt',speed:17,color:0xb364ed,core:0xf4c4ff,size:.05,life:3.2,confuse:true},
     Liquidation: {ru:'Ликвидация',kind:'liquidation',speed:LIQ.SPEED*.6,range:LIQ.RANGE*.6,color:0x9f8caa,core:0xd4c7db,size:.075,hp:LIQ.DMG},
     LiquidationMaxima: {ru:'Ликвидация Максима',kind:'liquidation',speed:LIQ.SPEED*.6,range:LIQ.RANGE*.6,color:0x7988c1,core:0xd7dbfa,size:.095,hp:LIQ.DMG,max:true},
+    Maxima: {ru:'Максима',kind:'context'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -261,7 +262,7 @@ export class OpushkaSpells {
                 far: meta.refChecked ? Math.min(meta.far || 0, TRUSTED_FAR) : meta.far, running, lips: undefined, snr: meta.snr, combat: false, handAimed: true, known: true, holding: false, hope: false }) : null);
         if (why) { spellLog(`«${command}» отсеяно: ${why}`); return; }
         if (spoken in ALIAS) spoken = ALIAS[spoken];
-        if (!SPELLS[spoken]&&!(spoken==='Maxima'&&this.waterball?.state)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
+        if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
         if(!final&&(spoken==='Alohomora'||spoken==='Fire'))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
@@ -356,6 +357,7 @@ export class OpushkaSpells {
             this.api.hud('🎆 Салют ещё идёт — «Стоп», чтобы закончить');
             return;
         }
+        if(name==='Maxima'){this.castMaxima();return;}
         if(water){this.castWaterball(name,boost);return;}
         if ((this.me.wandOut || this.api.wandHeld?.() === false) && S.kind !== 'shield' && S.kind!=='fireFlower' && !(this.noHarm&&name==='Fireworks') && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
         if (this.api.knows?.(name) === false) { this.api.hud('Сначала изучите это заклинание со свитка'); return; }
@@ -1122,7 +1124,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(!SPELLS[name])return false;
+        if(!SPELLS[name]||SPELLS[name].kind==='context')return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1135,7 +1137,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         this.noteInvisibleAction(m.from);
@@ -1601,6 +1603,38 @@ export class OpushkaSpells {
         return false;
     }
 
+    castMaxima() {
+        const by=this._myId();
+        const duel=[...this.clashes].find(([,c])=>c.a.by===by||c.b.by===by);
+        const shield=this.shields.find(s=>s.by===by&&!s.sphere&&!s.dead&&s.t<4);
+        if(!duel&&shield&&this.api.knows?.('ProtectionMaxima')!==false){this.cast('ProtectionMaxima');return;}
+        if(this.waterball?.state){this.castWaterball('Maxima',false);return;}
+        if(!duel){this.api.hud('«Максима» усиливает действующее заклинание');return;}
+        const [id]=duel,net=this.api.net();
+        if(!net)return;
+        const now=performance.now();
+        if(now-(this.maximaAt??-Infinity)<DUEL.MAXIMA_EVERY*1000){this.api.hud(`⚡ «Максима» — не чаще раза в ${DUEL.MAXIMA_EVERY} секунды`);return;}
+        if(!this.noHarm&&this.mana<DUEL.MAXIMA_COST){this.api.hud('Не хватает маны');return;}
+        if(net.isHost&&!this.duelMaxima(id,by))return;
+        this.maximaAt=now;
+        if(!this.noHarm)this.mana-=DUEL.MAXIMA_COST;
+        if(net.isClient)net.send({t:'opclash-maxima',id});
+    }
+
+    duelMaxima(id,by) {
+        const net=this.api.net(),c=this.clashes.get(id);
+        if(!net?.isHost||!c)return false;
+        const side=c.a.by===by?'A':c.b.by===by?'B':null;
+        if(!side||c.time-(c['maxAt'+side]??-Infinity)<DUEL.MAXIMA_EVERY-.25)return false;
+        c['maxAt'+side]=c.time;
+        const key='boost'+side;
+        c[key]=(c[key]||0)+1;
+        const message={t:'opclash',mode:'maxima',id,by};
+        this.netClash(message);
+        net.send(message);
+        return true;
+    }
+
     netClash(message) {
         let clash = this.clashes.get(message.id);
         if (message.mode === 'start' && !clash) {
@@ -1613,6 +1647,12 @@ export class OpushkaSpells {
             if ([clash.a.by, clash.b.by].includes(this._myId())) this.api.hud('⚡ Лучевая дуэль — держите палочку на сопернике');
         } else if (message.mode === 'step' && clash && Array.isArray(message.at) && message.at.every(Number.isFinite)) {
             clash.aim.set(...message.at);
+        } else if(message.mode==='maxima'&&clash&&(message.by===clash.a.by||message.by===clash.b.by)){
+            this.flash(clash.point,0xffe0a0,2,.15);
+            this.sound('block',clash.point,.7);
+            const me=this._myId();
+            if(message.by===me)this.api.hud('⚡ Максима! Ваш напор сильнее');
+            else if(me===clash.a.by||me===clash.b.by)this.api.hud('⚡ Соперник усилил луч');
         } else if (message.mode === 'end' && clash) {
             if (message.loser === this._myId()) {
                 const winner = clash.a.by === message.loser ? clash.b : clash.a;
@@ -1655,7 +1695,8 @@ export class OpushkaSpells {
                     c.lostA = dotA < minimum ? c.lostA + dt : 0;
                     c.lostB = dotB < minimum ? c.lostB + dt : 0;
                     if ((c.lostA > 0.45) !== (c.lostB > 0.45)) loser = c.lostA > 0.45 ? c.a.by : c.b.by;
-                    c.p = clamp(c.p + clashPush(2.4 * (dotA*clashPower(c.a.spell) - dotB*clashPower(c.b.spell))) * dt, 0, 1);
+                    const boost=maximaPush(dotA>=minimum?c.boostA:0,dotB>=minimum?c.boostB:0);
+                    c.p = clamp(c.p + (clashPush(2.4 * (dotA*clashPower(c.a.spell) - dotB*clashPower(c.b.spell)))+boost) * dt, 0, 1);
                     if (c.p <= 0.035 || c.p >= 0.965) loser = c.p < 0.5 ? c.a.by : c.b.by;
                     c.aim.copy(a.point).lerp(b.point, c.p);
                     if (distance > 35 || this._worldHit(a.point, c.aim, 0) || this._worldHit(b.point, c.aim, 0)) c.time = 17;
