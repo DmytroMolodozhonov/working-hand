@@ -2,18 +2,20 @@ import * as THREE from 'three';
 import { WATER, radiusOf } from '../src/game/WaterMagic.js';
 import { createWaterMaterial } from '../src/fx/WaterMaterial.js';
 import { WaterFlow } from '../src/fx/WaterFlow.js';
+import { OpushkaWaterForms } from './opushka-water-forms.js';
 
 const V3=THREE.Vector3, SCALE=.60;
 const round=v=>Math.round(v*1000)/1000;
 const ease=t=>t*t*(3-2*t);
 
 export class OpushkaWaterball {
-    constructor({scene,waterAt,grip,trace,splash,impact,net,remotes}) {
-        Object.assign(this,{scene,waterAt,grip,trace,splash,impact,net,remotes});
+    constructor({scene,waterAt,grip,trace,splash,impact,net,remotes,body,solid}) {
+        Object.assign(this,{scene,waterAt,grip,trace,splash,impact,net,remotes,body,solid});
         this.geometry=new THREE.SphereGeometry(1,32,20);
         this.liquid=createWaterMaterial();
         this.ice=createWaterMaterial({ice:true});
         this.flow=new WaterFlow(scene,{maxVerts:1800,radial:7});
+        this.forms=new OpushkaWaterForms(this);
         this.ball=this.makeBall(this.liquid);
         this.ball.visible=false;
         this.drops=[];
@@ -70,6 +72,13 @@ export class OpushkaWaterball {
         return true;
     }
 
+    form() {
+        const s=this.state;
+        if(!s||s.forming)return false;
+        s.forming=true;
+        return true;
+    }
+
     pose() {
         const s=this.state;
         return s?[...s.pos.toArray().map(round),round(s.radius)]:undefined;
@@ -78,6 +87,7 @@ export class OpushkaWaterball {
     drop(frozen=false,velocity=null) {
         const s=this.state;
         if(!s)return false;
+        if(s.forming)this.forms.finish(this.forms.localId(),frozen,true);
         this.state=null;
         this.ball.visible=false;
         if(s.age<WATER.RISE_TIME){
@@ -85,6 +95,7 @@ export class OpushkaWaterball {
             return true;
         }
         const vel=velocity||(frozen?new V3(0,-.5,0):s.vel.clone().multiplyScalar(.35));
+        if(s.volume<.27)return true;
         const drop=this.addDrop(s.pos.clone(),vel,s.radius,frozen,this.net()?.localId||'me');
         this.net()?.send({t:'opwater-drop',p:s.pos.toArray().map(round),v:vel.toArray().map(round),r:round(s.radius),ice:drop.frozen},true);
         return true;
@@ -124,6 +135,11 @@ export class OpushkaWaterball {
                     s.pos.lerp(target,1-Math.exp(-dt*8));
                     this.feedFromOtherHand(s,dt);
                     if(s.feed>0&&s.stream)this.flow.stream(s.stream,s.pos,s.radius*.14,{strands:1,phase:s.age});
+                    if(s.forming){
+                        this.forms.paint(s,this.body(),this.solid);
+                        const last=this.forms.pose();
+                        if(last&&s.radius>.09&&last.distanceToSquared(s.pos)>.025)this.flow.stream(s.pos,last,s.radius*.20,{strands:1,lift:.03});
+                    }
                 }
                 s.vel.copy(s.pos).sub(before).divideScalar(Math.max(.001,dt));
                 this.ball.position.copy(s.pos);
@@ -139,6 +155,7 @@ export class OpushkaWaterball {
             }
         }
         this.flow.end();
+        if(this.forms.frozen.length||this.forms.paintings.size)this.forms.update(dt);
         for(const material of [this.liquid,this.ice])material.userData.uniforms.uTime.value+=dt;
         for(const drop of this.drops){
             if(drop.rest)continue;
@@ -200,8 +217,7 @@ export class OpushkaWaterball {
 
     iceFloor(x,z,y,base) {
         let floor=base;
-        for(const {rest,pos,radius} of this.drops){
-            if(!rest)continue;
+        for(const {pos,radius} of this.iceBodies()){
             const sq=(pos.x-x)**2+(pos.z-z)**2;
             if(sq>=radius**2)continue;
             const top=pos.y+Math.sqrt(radius**2-sq);
@@ -210,11 +226,27 @@ export class OpushkaWaterball {
         return floor;
     }
 
-    iceBlocks(fromX,fromZ,x,y,z) {
-        return this.drops.some(({rest,pos,radius})=>{
-            if(!rest||y>pos.y+radius-.36||y+1.3<pos.y-radius)return false;
-            const d=(pos.x-x)**2+(pos.z-z)**2;
-            return d<(radius+.22)**2&&d<(pos.x-fromX)**2+(pos.z-fromZ)**2;
+    *iceBodies() {
+        for(const drop of this.drops)if(drop.rest)yield drop;
+        yield* this.forms.solidBlobs();
+    }
+
+    shatter(point,radius) {
+        this.forms.shatter(point,radius);
+        this.drops=this.drops.filter(drop=>{
+            if(!drop.frozen||drop.pos.distanceToSquared(point)>(drop.radius+radius)**2)return true;
+            this.splash(drop.pos,drop.radius,true);
+            drop.mesh.removeFromParent();
+            return false;
         });
+    }
+
+    iceBlocks(fromX,fromZ,x,y,z) {
+        for(const {pos,radius} of this.iceBodies()){
+            if(y>pos.y+radius-.36||y+1.3<pos.y-radius)continue;
+            const d=(pos.x-x)**2+(pos.z-z)**2;
+            if(d<(radius+.22)**2&&d<(pos.x-fromX)**2+(pos.z-fromZ)**2)return true;
+        }
+        return false;
     }
 }

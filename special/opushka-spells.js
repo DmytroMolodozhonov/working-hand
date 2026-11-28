@@ -91,6 +91,7 @@ export const SPELLS = {
     Featherfall: { ru:'Featherfall', kind:'utility' },
     WaterWalk: { ru:'Aquambula', kind:'utility' },
     Waterball: { ru:'Waterbollow', kind:'waterball' },
+    WaterForming: { ru:'Water Forming', kind:'waterball' },
     Up: { ru: 'Up', kind: 'utility' },
     Stand: { ru: 'Stand', kind: 'utility' },
     Stop: { ru: 'Stop', kind: 'utility' },
@@ -140,7 +141,8 @@ export class OpushkaSpells {
         this.cardilonLook=new CardilonLook({scene});
         this.waterball=new OpushkaWaterball({scene,waterAt:this.api.waterAt,grip:side=>this.waterGrip(side),
             trace:(a,b,r)=>this._worldHit(a,b,r,true),splash:(p,r,frozen)=>this.waterballSplash(p,r,frozen),
-            impact:(drop,from)=>this.waterballImpact(drop,from),net:this.api.net,remotes:this.api.remotes});
+            impact:(drop,from)=>this.waterballImpact(drop,from),net:this.api.net,remotes:this.api.remotes,
+            body:()=>this.api.player().pos,solid:p=>this.api.solid(p.x,p.y,p.z)>0||this.api.village?.()?.collisionBoxes(p.x,p.x,p.z,p.z).some(b=>p.y>b.minY&&p.y<b.maxY)});
         if(this.api.flourishFloor)this.flourish=new OpushkaFlourish(scene,this.api.flourishFloor);
         this.drawing=new OpushkaDrawing(scene,()=>{
             if(this.me.dead||this.me.wandOut||this.api.wandHeld?.()===false)return null;
@@ -310,7 +312,7 @@ export class OpushkaSpells {
     /** I cast (voice or key). */
     cast(name,boost=false) {
         const S = SPELLS[name];
-        const water=name==='Waterball'||this.waterball?.state&&(name==='Maxima'||name==='Ice');
+        const water=S?.kind==='waterball'||this.waterball?.state&&(name==='Maxima'||name==='Ice');
         if ((!S&&!water) || S?.kind==='hit' || this.me.dead || this.me.stun > 0 && name!=='Stand' || this.me.frozen > 0) {
             if (S && !this.me.dead) this.api.hud(this.me.frozen > 0 ? '❄️ Во льду не поколдуешь' : '💫 Вы оглушены');
             return;
@@ -753,16 +755,19 @@ export class OpushkaSpells {
         const cost=SPELL_COST[name];
         if(!this.noHarm&&this.mana<cost){this.api.hud('Не хватает маны');return;}
         const ball=this.waterball;
-        const worked=name==='Waterball'?ball.start():name==='Maxima'?ball.grow():ball.drop(true);
+        const worked=name==='Waterball'?ball.start():name==='WaterForming'?ball.form():name==='Maxima'?ball.grow():ball.drop(true);
         if(!worked){
-            this.api.hud(name==='Waterball'?(ball.state?'Водный шар уже поднят':'Поднесите руку ближе к воде и скажите Waterbollow'):'Водный шар уже максимального размера');
+            const hint=name==='Waterball'?(ball.state?'Водный шар уже поднят':'Поднесите руку ближе к воде и скажите Waterbollow'):
+                name==='WaterForming'?(ball.state?'Формирование уже началось':'Сначала поднимите воду через Waterbollow'):'Водный шар уже максимального размера';
+            this.api.hud(hint);
             return;
         }
         if(name==='Waterball'&&boost)ball.grow();
         if(!this.noHarm)this.mana-=cost;
-        if(name==='Waterball')this._succeeded(name);
+        if(name==='Waterball'||name==='WaterForming')this._succeeded(name);
         this.sound(name==='Ice'?'ice':'splash',ball.state?.pos||this.api.player().pos,.42);
-        this.api.hud(name==='Ice'?'Вода замёрзла':name==='Maxima'?'Водный шар растёт':'Waterbollow · удерживайте руку');
+        this.api.hud(name==='Ice'?'Вода замёрзла':name==='Maxima'?'Водный шар растёт':
+            name==='WaterForming'?'Ведите шар, чтобы придать воде форму':'Waterbollow · удерживайте руку');
     }
 
     waterGrip(side) {
@@ -1489,6 +1494,7 @@ export class OpushkaSpells {
         const R = BLAST.R * Math.sqrt(pw);
         if(b.mine)this._succeeded(b.name);
         this.api.loot?.()?.blast(p,R,b.by);
+        this.waterball?.shatter(p,R*soft);
         const G = this.glow, Sm = this.smoke;
         if (water) this.waterBurst(p, R, soft);
         else {

@@ -205,6 +205,16 @@ export class OpushkaNet {
             }
             return;
         }
+        if(m.t==='opwater-form'&&m.from&&m.from!==net.localId){
+            const forms=this.spells?.waterball?.forms,remote=this.remotes.get(m.from);
+            if(!forms||!remote?.target)return;
+            if(m.end==='ice'||m.end==='water')forms.finish(m.from,m.end==='ice');
+            else if(Array.isArray(m.p)&&m.p.length===4&&m.p.every(Number.isFinite)&&m.p[3]>=.26&&m.p[3]<=.67){
+                const point=new this.api.THREE.Vector3(...m.p);
+                if(point.distanceToSquared(remote.P.pos)<7**2)forms.addPoints(m.from,[{p:point,r:m.p[3]}]);
+            }
+            return;
+        }
         if(m.t==='opdraw'&&m.from&&m.from!==net.localId){
             const remote=this.remotes.get(m.from);
             this.spells?.drawing?.receive(m.from,m.color,m.points,remote?.target?remote.P.pos:null);

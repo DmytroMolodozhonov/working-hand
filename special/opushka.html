@@ -1582,7 +1582,7 @@ function updatePlayer(dt){
     else if(caves.canStand(oldX,p.y,p.z,head)){p.x=oldX;player.vel.x=0;}
     else{p.x=oldX;p.z=oldZ;player.vel.x=player.vel.z=0;}
   }
-  if(village||spells.waterball?.drops.length){
+  if(village||spells.waterball?.drops.length||spells.waterball?.forms.frozen.length){
     const blocked=(x,z)=>village?.solidAt(x,p.y,z)||village?.bodyBlocked(oldX,oldZ,x,p.y,z,head)||spells.waterball?.iceBlocks(oldX,oldZ,x,p.y,z);
     if(blocked(p.x,p.z)){
       if(!blocked(p.x,oldZ)){p.z=oldZ;player.vel.z=0;}
