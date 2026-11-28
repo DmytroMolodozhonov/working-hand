@@ -6,7 +6,7 @@ import { EXPELLIARMUS, pickFlight } from '../src/game/Expelliarmus.js';
 import { RIGID, RigidProp } from '../src/game/RigidProp.js';
 import { CASTLE_PLAN, CASTLE_HOUSES, MARKET_SITE, TOWN_PATHS, TOWN_STALLS, buildOpushkaCastle } from './opushka-castle.js';
 import { stallTrades, SHOPS } from '../src/game/MarketGoods.js';
-import { VillagerBrain } from '../src/game/VillagerBrain.js';
+import { VillagerBrain, detectIntent } from '../src/game/VillagerBrain.js';
 import { SpeechBubble } from '../src/ui/SpeechBubble.js';
 import { armKnight, prepareSword, swingSword } from './opushka-swords.js';
 import { slowFactor, tickSlow } from '../src/game/Slow.js';
@@ -1239,6 +1239,7 @@ export class OpushkaVillage {
             return;
         }
         person.hp -= damage;
+        if(damage>0)person.faceEvent={kind:'hit',until:performance.now()+2500};
         person.alert = 18;
         person.brain?.feel(caster,-12);
         person.caster = caster;
@@ -1346,6 +1347,10 @@ export class OpushkaVillage {
             person.landT = Math.max(0, person.landT - dt);
             person.mana = Math.min(person.maxMana, person.mana + dt * 2.1);
             if (rig.limp) {
+                if(person.spokenLine){
+                    this.api.talk?.()?.speech.cancelKey(person.id);
+                    person.spokenLine=null;
+                }
                 person.down -= dt;
                 if (!person.dead && person.down<=0) this.api.recover?.(rig,person);
                 this.api.stepLimp(rig, dt, person);
@@ -1535,7 +1540,7 @@ export class OpushkaSettlements {
         return !this.trace(eyes,face,0);
     }
 
-    say(person,text,reply) {
+    say(person,text,reply,event) {
         if(!text)return;
         const live=()=>{
             if(person.dead||person.rig.limp)return {volume:0};
@@ -1544,8 +1549,15 @@ export class OpushkaSettlements {
             const level=Math.max(0,Math.min(1,1-(distance-4)/31));
             return {volume:level*level,pan:distance>1?(dx*Math.cos(yaw)-dz*Math.sin(yaw))/distance*.8:0};
         };
+        const line={text:text.toLowerCase(),start:Infinity};
+        person.faceEvent={kind:event,until:performance.now()+5000};
         const voiced=this.speech.say(text,{voiceKey:person.id,role:person.profile.role,female:person.profile.female,
-            volume:live().volume,live,reply,onEnd:ok=>{if(!ok&&!person.dead)person.town.showSpeech(person,text);}});
+            volume:live().volume,live,reply,
+            onStart:at=>{line.start=at;person.spokenLine=line;},
+            onEnd:ok=>{
+                if(person.spokenLine===line)person.spokenLine=null;
+                if(!ok&&!person.dead)person.town.showSpeech(person,text);
+            }});
         if(voiced&&this.api.config.villagerText!=='always')person.bubble?.hide();
         else person.town.showSpeech(person,text);
     }
@@ -1561,7 +1573,7 @@ export class OpushkaSettlements {
         person.talking=4;
         if(answer.action==='follow')person.follow=true;
         else if(answer.action==='stop_follow')person.follow=false;
-        this.say(person,answer.reply,true);
+        this.say(person,answer.reply,true,detectIntent(text).intent);
         return true;
     }
 
@@ -1583,7 +1595,7 @@ export class OpushkaSettlements {
         if(!person)return;
         person.greetedAt=now;
         person.talking=3;
-        this.say(person,person.brain.greet({now,selfId:'me'}),false);
+        this.say(person,person.brain.greet({now,selfId:'me'}),false,'greet');
     }
     hit(npc,...args) { npc.town.hit(npc,...args); }
     disarm(npc) { return npc.town.disarm(npc); }

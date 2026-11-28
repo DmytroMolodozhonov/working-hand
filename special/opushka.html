@@ -156,6 +156,7 @@ import { loadWorld, newWorldId, putWorld } from '../src/game/WorldSave.js';
 import { geography, heightTriangle, markShoreSand, SHORE_SAND, OPUSHKA_SEED, OpushkaCaves, WATER_KIND, CAVE_TILE } from './opushka-world.js';
 import { OpushkaMap } from './opushka-map.js';
 import { OpushkaInventory, opushkaWand } from './opushka-inventory.js';
+import { EMOTIONS, easeFace, emotionOf, newFace } from '../src/entities/Emotions.js';
 import { OUTFITS, heroProfile, avatarHair, moveHair, fitArmor, fitTownClothes } from './opushka-appearance.js';
 import { OpushkaVillage, OpushkaSettlements, villageClearing, villageInterior } from './opushka-village.js';
 import { castleGrade, settlementSites, townPathAt } from './opushka-castle.js';
@@ -1825,10 +1826,15 @@ function nearestReg(prims,x,y,z){let best=1e9,r=0;for(const p of prims){if(p.sub
 
 /* ---------- wizard cloth material ---------- */
 function charMaterial(colors){
-  return withSkinDefault(patch(new THREE.MeshPhysicalMaterial({roughness:0.8,metalness:0,sheen:1,sheenRoughness:0.45,sheenColor:new THREE.Color(0.32,0.36,0.62)}),{key:'wizmat',uniforms:{uCoat:colors.coat,uSkin:colors.skin,uTrim:colors.trim,uDecor:colors.decor},
-    vpars:`attribute float aReg;attribute vec3 aLP;attribute vec4 aSkin;varying float vReg;varying vec3 vLP;varying vec4 vSkin;`,
-    v:[['#include <begin_vertex>','#include <begin_vertex>\nvReg=aReg;vLP=aLP;vSkin=aSkin;']],
-    fpars:`uniform vec3 uCoat,uSkin,uTrim;uniform float uDecor;varying float vReg;varying vec3 vLP;varying vec4 vSkin;float cRough;float cSkin;float cMetal;float cSheen;vec3 cBump;
+  return withSkinDefault(patch(new THREE.MeshPhysicalMaterial({roughness:0.8,metalness:0,sheen:1,sheenRoughness:0.45,sheenColor:new THREE.Color(0.32,0.36,0.62)}),{key:'wizface',uniforms:{uCoat:colors.coat,uSkin:colors.skin,uTrim:colors.trim,uDecor:colors.decor,uMouth:colors.mouth,uBrow:colors.brow},
+    vpars:`attribute float aReg;attribute vec3 aLP;attribute vec4 aSkin;varying float vReg;varying vec3 vLP;varying vec4 vSkin;uniform vec4 uMouth;`,
+    v:[['#include <begin_vertex>',`#include <begin_vertex>
+      vReg=aReg;vLP=aLP;vSkin=aSkin;
+      if(aReg>6.5&&aReg<7.5){
+        float jaw=(1.-smoothstep(1.615,1.65,aLP.y))*smoothstep(.025,.075,aLP.z);
+        transformed.y-=jaw*uMouth.x*.011;
+      }`]],
+    fpars:`uniform vec3 uCoat,uSkin,uTrim;uniform float uDecor;uniform vec4 uMouth,uBrow;varying float vReg;varying vec3 vLP;varying vec4 vSkin;float cRough;float cSkin;float cMetal;float cSheen;vec3 cBump;
       float rib(float x,float f){return abs(fract(x*f)-0.5)*2.;}
       vec3 nz3(vec3 p){return vec3(vnoise3(p),vnoise3(p+17.3),vnoise3(p+41.7))-0.5;}
       float star5(vec2 p,float r){float a=atan(p.y,p.x)+1.5708;float k=6.2832/5.;a=mod(a,k)-k*0.5;float l=length(p);float rr=r*(0.55+0.45*smoothstep(0.,k*0.5,abs(a))*0.0+0.45*(1.-abs(a)/(k*0.5)));return smoothstep(rr,rr*0.8,l);}
@@ -1880,11 +1886,18 @@ function charMaterial(colors){
               c=mix(c,nc,nail);cRough=mix(cRough,0.22,nail);cBump=mix(cBump,nz3(p*300.)*0.03,nail);}
           }
           if(r==7.){vec3 h=p-vec3(0.,1.57,0.008);float ax=abs(h.x);
-            float bY=0.1275+0.005*(1.-pow((ax-0.034)/0.023,2.));
-            float brow=step(0.012,ax)*step(ax,0.056)*smoothstep(0.0045,0.0018,abs(h.y-bY+(ax-0.012)*0.04))*step(0.055,h.z);
-            c=mix(c,vec3(0.07,0.045,0.03),brow*(0.6+0.4*vnoise3(h*1200.)));
-            float lipD=length(vec2(h.x/0.021,(h.y-0.05)/0.0105));float lip=smoothstep(1.05,0.75,lipD)*step(0.075,h.z);
-            c=mix(c,c*vec3(1.05,0.8,0.78),lip*0.8);cRough=mix(cRough,0.38,lip);
+            float bY=0.1275+0.005*(1.-pow((ax-0.034)/0.023,2.))+uBrow.x*.048+sign(h.x)*uBrow.z*.005;
+            float brow=step(0.012,ax)*step(ax,0.056)*smoothstep(.0045,.0018,abs(h.y-bY+(ax-.034)*(.12-uBrow.y*.34)))*step(.055,h.z);
+            c=mix(c,vec3(.07,.045,.03),brow*(.6+.4*vnoise3(h*1200.)));
+            float shapeX=h.x/(.022*uMouth.z);
+            float mouthY=h.y-.047-uMouth.y*pow(min(1.,abs(shapeX)),2.)*.006-uMouth.w*shapeX*.004;
+            float openY=.0012+.014*uMouth.x;
+            float lipD=length(vec2(shapeX,mouthY/(openY+.0048)));
+            float front=step(.069,h.z), lip=smoothstep(1.03,.72,lipD)*front;
+            c=mix(c,c*vec3(1.14,.69,.66),lip*.82);cRough=mix(cRough,.37,lip);
+            float cavity=smoothstep(1.,.75,length(vec2(shapeX*1.07,mouthY/openY)))*front;
+            vec3 inner=mix(vec3(.052,.015,.014),vec3(.42,.31,.24),step(.25,mouthY/openY)*step(.32,uMouth.x)*smoothstep(.78,.47,abs(shapeX)));
+            c=mix(c,inner,cavity*.94);
             float lash=smoothstep(0.0035,0.0012,abs(length(vec2(ax-0.033,(h.y-0.104)*1.25))-0.0135))*step(0.104,h.y)*step(0.075,h.z);
             c=mix(c,vec3(0.02,0.015,0.01),lash*0.85);
           }
@@ -1949,7 +1962,7 @@ function eyeMaterial(){
 
 async function buildMannequin(activeHand='R',profile=OUTFITS[5],light=false,seed=1337,wandItem=opushkaWand()){
   const mage=profile.role==='wizard';
-  const colors={coat:{value:new THREE.Color(profile.coat)},skin:{value:new THREE.Color(profile.skin)},trim:{value:new THREE.Color(profile.trim)},decor:{value:mage?1:0.10}};
+  const colors={coat:{value:new THREE.Color(profile.coat)},skin:{value:new THREE.Color(profile.skin)},trim:{value:new THREE.Color(profile.trim)},decor:{value:mage?1:0.10},mouth:{value:new THREE.Vector4(0,0,1,0)},brow:{value:new THREE.Vector4()}};
   const mat=charMaterial(colors);const skinFlat=new THREE.MeshStandardMaterial({color:colors.skin.value,roughness:0.5});
   const B={};for(const n of BONES){const b=new THREE.Bone();b.name=n;B[n]=b;}
   for(const n of BONES){if(n==='root')continue;B[PARENT[n]].add(B[n]);B[n].position.copy(rp(n).sub(rp(PARENT[n])));}
@@ -2187,8 +2200,33 @@ const _wandDown=new V3();
 function aimBone(c,name,dirC,poleC,parentQc){const m=c.basis(dirC,poleC).multiply(c.restB[name]);const Qc=new THREE.Quaternion().setFromRotationMatrix(m);
   c.B[name].quaternion.copy(parentQc.clone().invert().multiply(Qc));return Qc;}
 const wp_=(b,out)=>b.getWorldPosition(out);
+function updateFace(c,P,dt){
+  if(!P.brain)return 0;
+  const now=performance.now(),event=P.faceEvent?.until>now?P.faceEvent.kind:null;
+  const mood=emotionOf({ev:event,mood:P.brain.mood,hp:P.hp/(P.profile.role==='knight'?36:25)});
+  const face=c.expression||(c.expression=newFace()),target=EMOTIONS[mood];
+  easeFace(face,target.face,dt);
+  const line=P.spokenLine;
+  const elapsed=(now-(line?.start??Infinity))*.001;
+  let vowel=0,round=0;
+  if(elapsed>=0&&line){
+    const sample=elapsed*14.5,letter=line.text[Math.floor(sample)]||'';
+    const envelope=Math.sin(Math.PI*(sample%1))*.55+.45;
+    vowel=/[аоеяёэaou]/i.test(letter)?.75:/[уыеиюиie]/i.test(letter)?.48:/\p{L}/u.test(letter)?.24:0;
+    vowel*=envelope;
+    round=/[оуюёou]/i.test(letter)?.26:0;
+  }
+  const mouth=c.colors.mouth.value;
+  const blend=1-Math.exp(-dt*24);
+  mouth.x=lerp(mouth.x,Math.max(face.mouth.open*.6,vowel),blend);
+  mouth.y=face.mouth.curve;mouth.z=lerp(mouth.z,face.mouth.wide-round,blend);mouth.w=face.mouth.asym;
+  c.colors.brow.value.set(face.brow.y,face.brow.tilt,face.brow.asym,face.lid);
+  c.expressionTilt=lerp(c.expressionTilt||0,target.body.headZ,1-Math.exp(-dt*6));
+  return face.lid;
+}
 function animateMannequin(c,dt,speed,P){
   if(dt<=0)dt=1/60;
+  const speechLid=updateFace(c,P,dt);
   if(c.limp){
     drawLimp(c);
     if(c.cape)updateCape(c,dt,P);
@@ -2247,11 +2285,11 @@ function animateMannequin(c,dt,speed,P){
   const hYaw=spr(c.headYaw,clamp(lookYaw,-1.2,1.2),dt,1.8,0.7),hPitch=spr(c.headPitch,clamp(-P.pitch*0.5,-0.5,0.4),dt,1.8,0.7);
   const totalPitch=lean*0.35+lean*0.45+chestLag*0.35;
   B.neck.quaternion.setFromEuler(_e.set(-totalPitch*0.45+hPitch*0.4,hYaw*0.45+twist*0.2,-roll*0.3,'YXZ'));
-  B.head.quaternion.setFromEuler(_e.set(-totalPitch*0.45+hPitch*0.6,hYaw*0.55+twist*0.3,-roll*0.2,'YXZ'));
+  B.head.quaternion.setFromEuler(_e.set(-totalPitch*0.45+hPitch*0.6,hYaw*0.55+twist*0.3,-roll*0.2+(c.expressionTilt||0),'YXZ'));
   c.saccT-=dt;if(c.saccT<=0){c.sacc.set((Math.random()-0.5)*0.3,(Math.random()-0.5)*0.12);c.saccT=0.5+Math.random()*2;}
   for(const e of c.eyes)e.rotation.set(-c.sacc.y,c.sacc.x+(lookYaw-hYaw)*0.6,0);
   c.blinkT-=dt;if(c.blinkT<=0){c.blink=1;c.blinkT=2.5+Math.random()*4;}c.blink=Math.max(0,c.blink-dt*7);
-  const bl=Math.sin(c.blink*Math.PI);for(const l of c.lids)l.rotation.x=-0.42+bl*0.9;
+  const bl=Math.sin(c.blink*Math.PI);for(const l of c.lids)l.rotation.x=-0.42+Math.max(bl,speechLid*.65)*.9;
   c.crys.material.emissiveIntensity=3+Math.sin(t*2.1)*0.6+Math.sin(t*7.3)*0.2;c.crys.rotation.y=t*0.6;
   (c.holder||charRoot).updateMatrixWorld(true);
   const QcHips=new THREE.Quaternion().setFromEuler(_e.set(hipE[0],hipE[1],hipE[2],'YXZ'));
