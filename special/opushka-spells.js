@@ -28,6 +28,7 @@ import { VoiceService } from '../src/input/VoiceService.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
 import { BURN } from '../src/game/Burning.js';
 import { FIREFIGHT, inCone } from '../src/game/Firefighting.js';
+import { FIRE_MAXIMA } from '../src/game/WaterVortex.js';
 import { SLOW } from '../src/game/Slow.js';
 import { DUEL_RANGE, duelRange, emptyRange } from '../src/game/DuelRange.js';
 import { DAMAGE } from '../src/game/Damage.js';
@@ -60,10 +61,12 @@ const V3 = THREE.Vector3;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const rnd = (a, b) => a + Math.random() * (b - a);
 const _v = new V3(), _w = new V3(), _u = new V3();
+const FIRE_SPIRAL_COLORS=[0xffe066,0xff7a1a,0xffb347];
 
 /** The spells of this world: the charge's look and speed (m/s — this world is a person's size: ~0.55 of the game's), its harm. */
 export const SPELLS = {
     Fireball: {ru:'Fireball',kind:'orb',incendiary:true,speed:17,grav:3.2,life:2.6,color:0xff6a14,core:0xffe3a6,size:.11},
+    FireMaxima: {ru:'Fire Maxima',kind:'fireFlower'},
     Bombardo: { ru: 'Бомбардо', kind: 'orb', speed: 17, grav: 3.2, life: 2.6, color: 0xff6a14, core: 0xfff0b0, size: 0.11, power: 1 },
     BombardoMaxima: { ru: 'Бомбардо Максима', kind: 'orb', speed: 15, grav: 1.9, life: 3.2, color: 0xff2a00, core: 0xffffff, size: 0.2, power: 3 },
     Jolt: { ru: 'Джолт', kind: 'bolt', speed: 13, color: 0xa9d6ff, core: 0xeaf6ff, size: 0.035, hp: 3, push: 7, life: 2.2 },
@@ -136,6 +139,7 @@ export class OpushkaSpells {
         this.shields = [];   // {by, pos, dir, sphere, t, life, mesh}
         this.douseSprays=new Map();
         this.earthVeils=[];
+        this.fireFlowers=[];
         this.invisible=false;
         this.invisibleClues=new Map();
         this.clods = null;
@@ -248,7 +252,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Maxima'&&this.waterball?.state)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&spoken==='Alohomora')return;
+        if(!final&&(spoken==='Alohomora'||spoken==='Fire'))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -333,12 +337,12 @@ export class OpushkaSpells {
     cast(name,boost=false) {
         const S = SPELLS[name];
         const water=S?.kind==='waterball'||this.waterball?.state&&(name==='Maxima'||name==='Ice');
-        if ((!S&&!water) || S?.kind==='hit' || this.me.dead || this.me.stun > 0 && name!=='Stand' || this.me.frozen > 0) {
+        if ((!S&&!water) || S?.kind==='hit' || this.me.dead || this.me.stun > 0 && name!=='Stand' || this.me.frozen > 0&&name!=='FireMaxima') {
             if (S && !this.me.dead) this.api.hud(this.me.frozen > 0 ? '❄️ Во льду не поколдуешь' : '💫 Вы оглушены');
             return;
         }
         if(water){this.castWaterball(name,boost);return;}
-        if ((this.me.wandOut || this.api.wandHeld?.() === false) && S.kind !== 'shield' && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
+        if ((this.me.wandOut || this.api.wandHeld?.() === false) && S.kind !== 'shield' && S.kind!=='fireFlower' && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
         if (this.api.knows?.(name) === false) { this.api.hud('Сначала изучите это заклинание со свитка'); return; }
         const canonical = name === 'SapiraDuel' ? 'Sapira' : name === 'LevitateDuel' ? 'Levitation' : name;
         const cost = SPELL_COST[canonical] ?? 0;
@@ -351,6 +355,7 @@ export class OpushkaSpells {
         if(name==='Caligo'){this.castCaligo(cost);return;}
         if(S.kind==='vacuum'&&this.douseSprays.has(this._myId()))return;
         let { o, d } = this.aim(name!=='WindMaxima'&&!S.lift&&!['gather','utility','light','impulse','vacuum','earthVeil'].includes(S.kind));
+        if(S.kind==='fireFlower'&&this.me.frozen>0){o=this.api.player().pos.clone().add(new V3(0,.9,0));d=new V3();}
         if(S.kind==='earthVeil'){
             const hit=this._worldHit(o,o.clone().addScaledVector(d,13.2),0,true);
             if(hit?.kind!=='ground'||hit.n.y<.54){this.api.hud('Направьте палочку на землю');return;}
@@ -1064,6 +1069,7 @@ export class OpushkaSpells {
         for(const bolt of this.bolts){
             if(!bolt.done&&bolt.S.incendiary&&hit(bolt.p)){bolt.done=true;affected=true;}
         }
+        for(const flower of this.fireFlowers)if(!flower.done&&hit(flower.pos)){flower.done=true;affected=true;}
         return affected;
     }
 
@@ -1113,6 +1119,10 @@ export class OpushkaSpells {
             this.flash(o,0xdfba86,2.1,.19);
             this.sound('boom',o,.6);
             if(mine)this._succeeded(name);
+            return;
+        }
+        if(S.kind==='fireFlower'){
+            this.startFireFlower(o,d,by,mine);
             return;
         }
         const material=S.incendiary?this.fireMat.clone():new THREE.MeshBasicMaterial({color:new THREE.Color(S.core).multiplyScalar(2.2),toneMapped:false});
@@ -1198,6 +1208,87 @@ export class OpushkaSpells {
         const o=from.clone().add(new V3(0,1.36,0)),d=to.clone().add(new V3(0,1.1,0));
         return this.earthVeils.some(veil=>veil.age>.18&&veil.age<5&&
             (o.distanceToSquared(veil.center)<9||d.distanceToSquared(veil.center)<9||segSphere(o,d,veil.center,3)!==null));
+    }
+
+    startFireFlower(o,d,by,mine) {
+        const self=d.lengthSq()<.01,end=o.clone().addScaledVector(d,FIRE_MAXIMA.RANGE*.60);
+        const world=self?null:this._worldHit(o,end,0,true);
+        const shield=self?null:this._shieldHit(o,end,by);
+        let t=Math.min(world?.t??1,shield?.t??1);
+        if(!self){
+            for(const target of this._targets()){
+                if(target.id===by||target.kind==='me'&&by===this._myId())continue;
+                const entry=target.h?segCapsule(o,end,target.base,target.r,target.h):segSphere(o,end,target.c,target.r);
+                if(entry!==null&&entry<t)t=entry;
+            }
+            for(const {pos,radius} of this.waterball?.iceBodies()||[]){
+                const entry=segSphere(o,end,pos,radius);
+                if(entry!==null&&entry<t)t=entry;
+            }
+        }
+        const water=world?.kind==='water'&&world.t===t;
+        const point=o.clone().lerp(end,Math.max(0,t-.004));
+        this.fireFlowers.push({origin:o.clone(),end:point,pos:o.clone(),by,mine,self,water,d:d.clone(),age:0,
+            travel:self?.05:FIRE_MAXIMA.TRAVEL,opened:false,done:false});
+        if(this.fireFlowers.length>10)this.fireFlowers.shift();
+        this.sound('fireball',o,.72);
+    }
+
+    stepFireFlowers(dt) {
+        const up=new V3(0,1,0),side=new V3(),pathUp=new V3(),radius=FIRE_MAXIMA.RADIUS*.60;
+        for(const f of this.fireFlowers){
+            if(f.done)continue;
+            f.age+=dt;
+            const k=Math.min(1,f.age/f.travel);
+            f.pos.copy(f.origin).lerp(f.end,k);
+            if(k<1){
+                side.crossVectors(f.d,up).normalize();
+                if(!side.lengthSq())side.set(1,0,0);
+                pathUp.crossVectors(side,f.d).normalize();
+                for(let i=0;i<3;i++){
+                    const a=f.age*26+i*Math.PI*2/3;
+                    _v.copy(f.pos).addScaledVector(side,Math.cos(a)*.22).addScaledVector(pathUp,Math.sin(a)*.22);
+                    this.glow.spawn(_v,_w.copy(f.d).multiplyScalar(1.2),FIRE_SPIRAL_COLORS[i],.075,.24,{grav:.4});
+                }
+                continue;
+            }
+            if(!f.opened){f.opened=true;this.bloomFireFlower(f,radius);}
+            if(f.done)continue;
+            const q=(f.age-f.travel)/.6;
+            if(q>=1){f.done=true;continue;}
+            for(let i=0;i<8;i++){
+                const a=i*Math.PI/4+q*1.4,r=radius*(.24+.76*q),x=Math.cos(a),z=Math.sin(a);
+                _v.set(f.end.x+x*r,f.end.y+.18+Math.sin(q*Math.PI)*.55,f.end.z+z*r);
+                this.glow.spawn(_v,_w.set(x*1.1,1.4,z*1.1),i%2?0xff9535:0xffda58,.12,.38,{grav:1.2});
+            }
+        }
+        this.fireFlowers=this.fireFlowers.filter(f=>!f.done);
+    }
+
+    bloomFireFlower(f,radius) {
+        const p=f.end,me=this._myId(),guest=this.api.net()?.isClient;
+        if(f.water){this.waterballSplash(p,radius,false);f.done=true;return;}
+        this.flash(p,0xffa33d,4,.42);
+        this.waterball?.melt(p,radius,FIRE_MAXIMA.MELT_TIME);
+        if(f.mine)this._succeeded('FireMaxima');
+        if(f.self&&f.by===me){
+            this.me.frozen=Math.min(this.me.frozen,FIRE_MAXIMA.MELT_TIME);
+            this.me.burn=0;
+        }
+        for(const target of this._targets()){
+            if(target.id===f.by||target.kind==='friend'||target.kind==='me'&&f.by===me||guest&&target.kind!=='me')continue;
+            if(target.c.distanceToSquared(p)>(radius+target.r)**2||this._worldHit(p,target.c,0)||this._shieldHit(f.origin,target.c,f.by))continue;
+            const hp=FIRE_MAXIMA.CREATURE_DMG;
+            if(target.kind==='resident')this.api.village().hit(target.npc,hp,new V3(),f.by);
+            else if(target.kind==='me')this._damage(hp,f.by);
+            else if(target.pg){
+                target.pg.hp=(target.pg.hp??PIG_HP)-hp;
+                if(target.pg.hp<=0){target.pg.dead=true;target.pg.ko=1e9;target.pg.state='ko';target.pg.deadAt=performance.now();}
+            }
+            this.igniteBody(target,f.by);
+        }
+        const floor=this.api.liftFloor?.(p.x,p.z,p.y)??this.api.groundH(p.x,p.z);
+        if(p.y-floor<2.1&&!this.api.waterAt(p.x,p.z))this.igniteSpot(new V3(p.x,floor,p.z),3.6,true,f.by);
     }
 
     stepEarthVeils(dt) {
@@ -1289,6 +1380,7 @@ export class OpushkaSpells {
         if(this.fireWindRings.length)this.stepFireWindRings(dt);
         if(this.douseSprays.size)this.stepDouseSprays(dt);
         if(this.earthVeils.length)this.stepEarthVeils(dt);
+        if(this.fireFlowers.length)this.stepFireFlowers(dt);
         if(this.darkFog?.fogs.length||this.darkFog?.points?.visible||this.caligoDarkness>.001)this.stepCaligo(dt);
         this.cardilonLook?.update(dt);
         const wasInvisible=this.invisible;

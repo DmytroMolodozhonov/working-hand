@@ -158,6 +158,12 @@ export class OpushkaWaterball {
         if(this.forms.frozen.length||this.forms.paintings.size)this.forms.update(dt);
         for(const material of [this.liquid,this.ice])material.userData.uniforms.uTime.value+=dt;
         for(const drop of this.drops){
+            if(drop.melt){
+                drop.melt.left=Math.max(0,drop.melt.left-dt);
+                drop.radius=drop.melt.radius*drop.melt.left/drop.melt.duration;
+                drop.mesh.scale.setScalar(drop.radius);
+                if(!drop.melt.left){this.splash(drop.pos,drop.melt.radius,false);drop.done=true;continue;}
+            }
             if(drop.rest)continue;
             const before=drop.pos.clone();
             drop.age+=dt;
@@ -239,6 +245,15 @@ export class OpushkaWaterball {
             drop.mesh.removeFromParent();
             return false;
         });
+    }
+
+    melt(point,radius,duration) {
+        this.forms.melt(point,radius,duration);
+        for(const drop of this.drops){
+            if(drop.frozen&&!drop.melt&&drop.pos.distanceToSquared(point)<(drop.radius+radius)**2){
+                drop.melt={left:duration,duration,radius:drop.radius};
+            }
+        }
     }
 
     iceBlocks(fromX,fromZ,x,y,z) {

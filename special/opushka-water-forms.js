@@ -25,8 +25,10 @@ export class OpushkaWaterForms {
     refresh(record) {
         const {mesh,blobs}=record;
         mesh.count=blobs.length;
+        const scale=record.melt?record.melt.left/record.melt.duration:1;
         blobs.forEach(({p,r},i)=>{
-            mesh.setMatrixAt(i,matrix.makeScale(r,r,r).setPosition(p));
+            const radius=r*scale;
+            mesh.setMatrixAt(i,matrix.makeScale(radius,radius,radius).setPosition(p));
         });
         mesh.instanceMatrix.needsUpdate=true;
         if(mesh.computeBoundingSphere)mesh.computeBoundingSphere();
@@ -91,9 +93,24 @@ export class OpushkaWaterForms {
         });
     }
 
+    melt(point,radius,duration) {
+        for(const record of this.frozen){
+            if(!record.melt&&record.blobs.some(({p,r})=>p.distanceToSquared(point)<(radius+r)**2)){
+                record.melt={left:duration,duration};
+            }
+        }
+    }
+
     update(dt) {
         for(const id of this.paintings.keys())if(id!==this.localId()&&!this.remotes().has(id))this.finish(id,false);
         for(const record of this.frozen){
+            if(record.melt){
+                record.melt.left=Math.max(0,record.melt.left-dt);
+                if(!record.melt.left){
+                    const {p,r}=record.blobs[0];this.splash(p,r,false);continue;
+                }
+                if(record.rest)this.refresh(record);
+            }
             if(record.rest)continue;
             record.time+=dt;
             record.speed+=9.8*dt;
@@ -113,14 +130,16 @@ export class OpushkaWaterForms {
             this.refresh(record);
         }
         this.frozen=this.frozen.filter(record=>{
-            if(record.rest||record.time<6)return true;
+            if((!record.melt||record.melt.left>0)&&(record.rest||record.time<6))return true;
             this.removeIce(record);
             return false;
         });
     }
 
     *solidBlobs() {
-        for(const record of this.frozen)if(record.rest)for(const {p,r} of record.blobs)yield {pos:p,radius:r};
+        for(const record of this.frozen)if(record.rest)for(const {p,r} of record.blobs){
+            yield {pos:p,radius:r*(record.melt?record.melt.left/record.melt.duration:1)};
+        }
     }
 
     pose() {
