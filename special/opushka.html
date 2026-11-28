@@ -151,7 +151,7 @@ import { slowFactor, tickSlow } from '../src/game/Slow.js';
 import { waterFloor } from '../src/game/WaterWalk.js';
 import { fallEntry, playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { STACK } from '../src/game/Inventory.js';
-import { BLOCK } from '../src/world/Terrain.js';
+import { BLOCK, MIN_LAYER } from '../src/world/Terrain.js';
 import { scrollKey, teachKey } from '../src/game/SpellBook.js';
 import { caveSediment } from './opushka-flourish.js';
 import { loadWorld, newWorldId, putWorld } from '../src/game/WorldSave.js';
@@ -2681,8 +2681,8 @@ function refreshGroundPatch(i0,i1,j0,j1){
 
 function pressTerrain(name,point,pressure,radius,by){
   const edits=pressSurface(name,point,pressure,{step:HM_STEP,half:HM_HALF,size:HM_N},
-    (x,z)=>Math.abs(x)<620&&Math.abs(z)<620&&!waterAt(x,z));
-  const heights=edits.map(([key,drop])=>[key,Math.fround(HGT[key]-drop)]);
+    (x,z,key)=>Math.abs(x)<620&&Math.abs(z)<620&&HGT[key]>MIN_LAYER+2&&!waterAt(x,z));
+  const heights=edits.map(([key,drop])=>[key,Math.fround(Math.max(MIN_LAYER+2,HGT[key]-drop))]);
   applySubsidence(heights,point,radius,by);
   return heights;
 }

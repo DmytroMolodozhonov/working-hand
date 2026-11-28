@@ -26,6 +26,18 @@ test('Drawdown caps cumulative depth at six and preserves protected grid nodes',
     assert.ok([...total.values()].every(depth=>depth<=6));
 });
 
+test('Drawdown Maxima affects distant nodes and stops at nine units of depth',()=>{
+    const point=new Vector3(),grid={step:2,half:10,size:11},pressure=new Map(),total=new Map();
+    for(let pulse=0;pulse<16;pulse++){
+        for(const [key,depth] of pressSurface('DrawdownMaxima',point,pressure,grid,()=>true))
+            total.set(key,(total.get(key)||0)+depth);
+    }
+    assert.equal(total.get(60),9);
+    assert.ok(total.get(63)>0);
+    assert.equal(total.has(64),false);
+    assert.ok([...total.values()].every(depth=>depth<=9));
+});
+
 test('Liquidation checks the first held item, including the active wand', () => {
     const inventory=Object.create(OpushkaInventory.prototype);
     const released=[];

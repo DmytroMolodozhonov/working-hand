@@ -99,8 +99,9 @@ export class OpushkaDrawdown {
     effects(name,point){
         const r=DRAWDOWN[name].r;
         this.spells.masonryDust(point,r*.38,true);
-        this.spells.sound('thud',point,.62);
-        if(this.api.player().pos.distanceTo(point)<r+6)this.spells.shake=Math.max(.3,this.spells.shake);
+        const max=name==='DrawdownMaxima';
+        this.spells.sound('thud',point,max ? .8 : .62);
+        if(this.api.player().pos.distanceTo(point)<r+6)this.spells.shake=Math.max(max ? .5 : .3,this.spells.shake);
     }
 
     stop(){

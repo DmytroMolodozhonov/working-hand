@@ -30,6 +30,7 @@ import { mayCast } from '../src/game/Concentration.js';
 import { OpushkaFireworks } from './opushka-fireworks.js';
 import { OpushkaWhirl } from './opushka-whirl.js';
 import { OpushkaDrawdown } from './opushka-drawdown.js';
+import { isDrawdown } from '../src/game/Drawdown.js';
 import { WHIRL } from '../src/game/WhirlRules.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
 import { BURN } from '../src/game/Burning.js';
@@ -89,6 +90,7 @@ export const SPELLS = {
     Maxima: {ru:'Максима',kind:'context'},
     Spiralis: {ru:'Спиралис',kind:'context'},
     Drawdown: {ru:'Drawdown',kind:'utility'},
+    DrawdownMaxima: {ru:'Drawdown Maxima',kind:'utility'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -802,7 +804,7 @@ export class OpushkaSpells {
         return false;
     }
 
-    supportsDrawdown(name){return name==='Drawdown'&&!!SPELLS[name];}
+    supportsDrawdown(name){return isDrawdown(name)&&!!SPELLS[name];}
 
     castFlourish(o,d) {
         const hit=this._worldHit(o,o.clone().addScaledVector(d,FLOURISH.REACH*.6),0,true);
