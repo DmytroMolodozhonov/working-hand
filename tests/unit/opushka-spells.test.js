@@ -53,3 +53,28 @@ test('the host turns opposing charges into a single synchronized beam clash', ()
     assert.equal(spells.clashes.size, 0);
     assert.equal(spells.api.scene.children.length, 0);
 });
+
+test('Accentric applies half-second damage ticks, caps damage and clears the visual haze', () => {
+    const player = { pos: new Vector3() };
+    const spells = new OpushkaSpells({
+        player: () => player,
+        hud() {},
+        pain() {},
+        audio: () => null,
+    });
+    spells.me.hp = 100;
+    spells.applyAccentric({ kind: 'me' }, 'another-wizard');
+
+    for (let frame = 0; frame < 120; frame++) spells.stepAccentric(1 / 60);
+    assert.equal(spells.me.hp, 90);
+    assert.equal(spells.accentricView(), 1);
+
+    for (let second = 0; second < 52; second++) spells.stepAccentric(1);
+    assert.equal(spells.me.hp, 60);
+    assert.ok(spells.accentricView() > 0 && spells.accentricView() < 0.4);
+
+    for (let second = 0; second < 7; second++) spells.stepAccentric(1);
+    assert.equal(spells.me.hp, 60);
+    assert.equal(spells.accentricView(), 0);
+    assert.equal(spells.accentricEffects.size, 0);
+});

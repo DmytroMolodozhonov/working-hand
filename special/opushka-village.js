@@ -14,8 +14,10 @@ import { Attention, ATT, mayNotice } from '../src/game/Attention.js';
 import { Speech } from '../src/audio/Speech.js';
 import { HERO } from './opushka-spells.js';
 import { TownRoutes } from './opushka-routes.js';
+import { STRONG, accentricK, confusedMiss } from '../src/game/StrongSpells.js';
 
 const V3 = THREE.Vector3;
+const vertical=new V3(0,1,0);
 const partKey=(home,material,x,y,z,sx,sy,sz)=>[home.id,material,x,y,z,sx,sy,sz]
     .map(value=>typeof value==='number'?Math.round(value*100):value).join(':');
 const stoneWallMaterials=new Set(['stone','lime','ashlar','brick','castleRock','castleDressed','castleShadow']);
@@ -1440,6 +1442,7 @@ export class OpushkaVillage {
                 walk.clampLength(0,1);
             }
             const stamina=Math.max(.75,Math.min(1.19,Math.sqrt(75/person.mass)));
+            if(person.accT>0)walk.applyAxisAngle(vertical,Math.sin(person.accT*3.8)*1.04*accentricK(STRONG.Accentric.time-person.accT));
             const speed = (enemy||fetching ? 3.25 : 1.04)*stamina*slowFactor(person);
             const goal = vel.clone().lerp(walk.multiplyScalar(speed), 1 - Math.exp(-dt * 4*stamina));
             if (person.hurt <= 0) vel.copy(goal);
@@ -1492,9 +1495,12 @@ export class OpushkaVillage {
             }
             prepareSword(person,visible?enemy:null,distance,dt);
             this.api.animate(rig, dt, vel.length(), person);
-            if(person.sword&&visible)swingSword(person,enemy,(...segment)=>this.trace(...segment),this.api.strike);
+            if(person.sword&&visible)swingSword(person,enemy,(...segment)=>this.trace(...segment),(...hit)=>{
+                if(!confusedMiss(person,this.rand))this.api.strike(...hit);
+            });
             if (casting) {
-                if (this.api.cast(person, enemy, 'Jolt')) { person.mana -= 8; person.castDelay = 2 + this.rand() * 1.5; }
+                if(confusedMiss(person,this.rand))person.castDelay=2;
+                else if (this.api.cast(person, enemy, 'Jolt')) { person.mana -= 8; person.castDelay = 2 + this.rand() * 1.5; }
                 else person.castDelay = 0.55;
             }
         }

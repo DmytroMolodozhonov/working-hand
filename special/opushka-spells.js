@@ -54,6 +54,7 @@ import { DarkFog } from '../src/game/DarkFog.js';
 import { FOG, insideFog } from '../src/game/DarkFogRules.js';
 import { INVIS, cluePos } from '../src/game/Invisibility.js';
 import { ghostify } from '../src/game/Invisibles.js';
+import { STRONG, accentricK, clashPower } from '../src/game/StrongSpells.js';
 import { FLOURISH } from '../src/game/Flourish.js';
 import { spellPhrase, afterCast, lateInSpeech, bodyNoise, soundTrust, ownVoiceEcho, TRUSTED_FAR } from '../src/audio/SpellPhrase.js';
 
@@ -74,6 +75,7 @@ export const SPELLS = {
     Sands: {ru:'Даст', kind:'bolt',speed:13,color:0xd2b48c,core:0xfff1cf,size:.041,slow:true},
     EarthDust: {ru:'Earth Veil',kind:'earthVeil'},
     Caligo: {ru:'Caligo',kind:'darkFog'},
+    Accentric: {ru:'Accentric',kind:'bolt',speed:17,color:0xb364ed,core:0xf4c4ff,size:.05,life:3.2,confuse:true},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -142,6 +144,7 @@ export class OpushkaSpells {
         this.fireFlowers=[];
         this.invisible=false;
         this.invisibleClues=new Map();
+        this.accentricEffects=new Map();
         this.clods = null;
         this.me = { hp: HERO.HP, stun: 0, frozen: 0, burn: 0, dead: 0, fall: 0, wandOut: null, knock: new V3() };
         this._seq = 0;
@@ -883,6 +886,46 @@ export class OpushkaSpells {
         this.caligoDarkness=(this.caligoDarkness||0)+(Number(!!underFog)-(this.caligoDarkness||0))*(1-Math.exp(-dt*3));
     }
 
+    accentricView() {
+        return accentricK(STRONG.Accentric.time-(this.api.player().accT||0));
+    }
+
+    applyAccentric(target,by) {
+        const subject=target.npc||target.pg||this.api.player(),rules=STRONG.Accentric;
+        const active=this.accentricEffects.get(subject);
+        subject.accT=rules.time;
+        this.accentricEffects.set(subject,{target,by,ticks:Math.ceil(rules.total/(rules.dps*.5)),acc:active?.acc||0,echo:0});
+        if(target.kind==='resident')this.api.village().hit(target.npc,0,new V3(),by,{hostile:true});
+        if(target.kind==='me')this.api.hud('Акцентрик · на вас действует сиреневый дурман');
+    }
+
+    stepAccentric(dt) {
+        const rules=STRONG.Accentric;
+        for(const [subject,effect] of this.accentricEffects){
+            const {target,by}=effect;
+            subject.accT=Math.max(0,(subject.accT||0)-dt);
+            if(!subject.accT||subject.dead||target.kind==='me'&&this.me.dead){
+                subject.accT=0;this.accentricEffects.delete(subject);continue;
+            }
+            if(target.kind==='me'&&(effect.echo-=dt)<=0){
+                effect.echo=5+rnd(0,2);
+                this.sound('gust',subject.pos.clone().add(new V3(rnd(-1,1),1,rnd(-1,1))),.24*this.accentricView());
+            }
+            if(effect.ticks>0)effect.acc+=dt;
+            while(effect.ticks>0&&effect.acc+1e-8>=.5){
+                effect.acc=Math.max(0,effect.acc-.5);effect.ticks--;
+                const hp=rules.dps*.5;
+                if(target.kind==='me')this._damage(hp,by);
+                else if(target.kind==='resident')this.api.village().hit(target.npc,hp,new V3(),by);
+                else {
+                    subject.hp=(subject.hp??PIG_HP)-hp;
+                    if(subject.hp<=0){subject.dead=true;subject.ko=1e9;subject.state='ko';subject.deadAt=performance.now();}
+                }
+                if(subject.dead||target.kind==='me'&&this.me.dead)break;
+            }
+        }
+    }
+
     castWaterball(name,boost) {
         const cost=SPELL_COST[name];
         if(!this.noHarm&&this.mana<cost){this.api.hud('Не хватает маны');return;}
@@ -1381,6 +1424,7 @@ export class OpushkaSpells {
         if(this.douseSprays.size)this.stepDouseSprays(dt);
         if(this.earthVeils.length)this.stepEarthVeils(dt);
         if(this.fireFlowers.length)this.stepFireFlowers(dt);
+        if(this.accentricEffects.size)this.stepAccentric(dt);
         if(this.darkFog?.fogs.length||this.darkFog?.points?.visible||this.caligoDarkness>.001)this.stepCaligo(dt);
         this.cardilonLook?.update(dt);
         const wasInvisible=this.invisible;
@@ -1466,6 +1510,15 @@ export class OpushkaSpells {
         // the trail
         const G = this.glow, maxi = b.name === 'BombardoMaxima';
         const n = S.kind === 'orb' ? (maxi ? 9 : 4) : b.name === 'AvadaKedavra' ? 3 : 2;
+        if(S.confuse){
+            const a=b.age*40,side=new V3().crossVectors(b.dir,new V3(0,1,0)).normalize();
+            if(side.lengthSq()<1e-6)side.set(1,0,0);
+            const up=new V3().crossVectors(side,b.dir).normalize();
+            for(const offset of [0,Math.PI]){
+                _w.copy(b.p).addScaledVector(side,Math.cos(a+offset)*.16).addScaledVector(up,Math.sin(a+offset)*.16);
+                G.spawn(_w,_v.set(0,0,0),S.color,.047,.26,{drag:3});
+            }
+        }
         for (let i = 0; i < n; i++) {
             _w.copy(b.p).lerp(a, Math.random());
             _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(S.kind === 'orb' ? (maxi ? 1.6 : 0.8) : 0.25);
@@ -1591,7 +1644,7 @@ export class OpushkaSpells {
                     c.lostA = dotA < minimum ? c.lostA + dt : 0;
                     c.lostB = dotB < minimum ? c.lostB + dt : 0;
                     if ((c.lostA > 0.45) !== (c.lostB > 0.45)) loser = c.lostA > 0.45 ? c.a.by : c.b.by;
-                    c.p = clamp(c.p + clashPush(2.4 * (dotA - dotB)) * dt, 0, 1);
+                    c.p = clamp(c.p + clashPush(2.4 * (dotA*clashPower(c.a.spell) - dotB*clashPower(c.b.spell))) * dt, 0, 1);
                     if (c.p <= 0.035 || c.p >= 0.965) loser = c.p < 0.5 ? c.a.by : c.b.by;
                     c.aim.copy(a.point).lerp(b.point, c.p);
                     if (distance > 35 || this._worldHit(a.point, c.aim, 0) || this._worldHit(b.point, c.aim, 0)) c.time = 17;
@@ -1725,6 +1778,10 @@ export class OpushkaSpells {
         }
         this.sound('hit', p, 0.8, S.color);
         const net = this.api.net();
+        if(S.confuse&&t.kind!=='me'&&t.kind!=='friend'){
+            if(!net?.isClient)this.applyAccentric(t,b.by);
+            return;
+        }
         if (t.kind === 'me') {
             if (!net?.isClient) this.hurtMe(b.name, b.dir, b.by);
         } else if (t.kind === 'friend' && net?.isHost) {
@@ -2007,6 +2064,7 @@ export class OpushkaSpells {
         if(S.incendiary){this.igniteBody({kind:'me'},by);return;}
         const sphere = this.shields.find((s) => s.by === this._myId() && s.sphere);
         if (sphere && !S.pierce && !o) return; // (inside my own sphere: only Avada passes)
+        if(S.confuse){this.applyAccentric({kind:'me'},by);return;}
         let hp = o ? o.hp : S.hp || 0, push = o ? o.push : S.push || 0, up = o ? o.up : 0;
         if (S.stun) { me.stun = Math.max(me.stun, S.stun); this.api.hud('💫 Вас оглушили'); }
         if (S.freeze) { me.frozen = S.freeze; me.burn = S.burn; this.api.hud('❄️ Вы во льду'); this.sound('freeze', P.pos, 0.8); }
