@@ -194,6 +194,7 @@ export class OpushkaNet {
             return;
         }
         if (m.t === 'cast' && m.from !== net.localId) { this.spells?.netCast(m); return; }
+        if(m.t==='opvacuum-stop'&&m.from){this.spells?.douseSprays.delete(m.from);return;}
         if(m.t==='opdraw'&&m.from&&m.from!==net.localId){
             const remote=this.remotes.get(m.from);
             this.spells?.drawing?.receive(m.from,m.color,m.points,remote?.target?remote.P.pos:null);
