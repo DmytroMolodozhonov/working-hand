@@ -64,3 +64,21 @@ test('the ground wave only reaches targets inside its forward strip', () => {
     assert.equal(quakeStrip(origin, direction, new Vector3(3, 0, 3), 5, 20, 2.4), false);
     assert.equal(quakeStrip(origin, direction, new Vector3(-1, 0, 0), 5, 20, 2.4), false);
 });
+
+test('the guest only accepts Maxima terrain edits from the host', () => {
+    const edits = [[11, 3]], applied = [], starts = [], followed = [];
+    const quake = new OpushkaQuake({
+        api: { applySubsidence: (...args) => { applied.push(args); return true; } },
+    }, { EarthquakeMaxima: { kind: 'quake' } });
+    quake.start = data => starts.push(data);
+    quake.waves.set('H:3', { fx: { followTerrain: () => followed.push(true) } });
+    const net = { isClient: true };
+    const data = { id: 3, name: 'EarthquakeMaxima', origin: [0, 2, 0], dir: [1, 0, 0], seed: 1, by: 'H' };
+    quake.message({ from: 'H', mode: 'start', data }, net);
+    quake.message({ from: 'other', mode: 'ground', key: 'H:3', edits, rise: true }, net);
+    assert.equal(applied.length, 0);
+    quake.message({ from: 'H', mode: 'ground', key: 'H:3', edits, rise: true }, net);
+    assert.deepEqual(starts, [data]);
+    assert.deepEqual(applied, [[edits, null, 0, undefined, true]]);
+    assert.equal(followed.length, 1);
+});

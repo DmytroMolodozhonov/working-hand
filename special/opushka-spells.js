@@ -97,6 +97,7 @@ export const SPELLS = {
     CreateFlask: {ru:'Create a Flask',kind:'utility'},
     CreateCauldron: {ru:'Create a Cauldron',kind:'utility'},
     Earthquake: {ru:'Earthquake',kind:'quake',hp:DAMAGE.Earthquake,push:3,toss:4,stun:1.5},
+    EarthquakeMaxima: {ru:'Earthquake Maxima',kind:'quake',hp:DAMAGE.EarthquakeMaxima,push:5,toss:6,stun:2.5},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
