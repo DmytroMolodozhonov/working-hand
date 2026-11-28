@@ -27,6 +27,8 @@ import * as THREE from 'three';
 import { VoiceService } from '../src/input/VoiceService.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
 import { BURN } from '../src/game/Burning.js';
+import { SLOW } from '../src/game/Slow.js';
+import { DUEL_RANGE, duelRange, emptyRange } from '../src/game/DuelRange.js';
 import { DAMAGE } from '../src/game/Damage.js';
 import { MANA, FIRST_SPELL } from '../src/game/Mana.js';
 import { SPELL_COST } from '../src/game/SpellCosts.js';
@@ -54,6 +56,7 @@ export const SPELLS = {
     BombardoMaxima: { ru: 'Бомбардо Максима', kind: 'orb', speed: 15, grav: 1.9, life: 3.2, color: 0xff2a00, core: 0xffffff, size: 0.2, power: 3 },
     Jolt: { ru: 'Джолт', kind: 'bolt', speed: 13, color: 0xa9d6ff, core: 0xeaf6ff, size: 0.035, hp: 3, push: 7, life: 2.2 },
     JoltMaxima: { ru: 'Джолт Максима', kind: 'bolt', speed: 13, color: 0xc4e4ff, core: 0xffffff, size: 0.05, hp: 9, push: 15, life: 2.2 },
+    Sands: {ru:'Даст', kind:'bolt',speed:13,color:0xd2b48c,core:0xfff1cf,size:.041,slow:true},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
     AvadaKedavra: { ru: 'Авада Кедавра', kind: 'bolt', speed: 12, color: 0x1f8a2a, core: 0x9dff3a, size: 0.06, hp: DAMAGE.AvadaKedavra, pierce: true, life: 2.6 },
@@ -328,12 +331,19 @@ export class OpushkaSpells {
             }
             return;
         }
+        let reach;
+        if(S.slow){
+            const allowed=duelRange(this.mana,{creative:this.noHarm})*.52;
+            const end=o.clone().addScaledVector(d,allowed);
+            const hasBody=this._targets().some(t=>t.kind!=='me'&&(t.h?segCapsule(o,end,t.base,t.r,t.h):segSphere(o,end,t.c,t.r))!==null);
+            reach=emptyRange(allowed/.52,hasBody)*.52;
+        }
         if (!this.noHarm) this.mana -= cost;
         const id = this.api.net()?.localId || 'me';
         const castId = id + ':' + (++this._seq);
         this.api.hud(`🪄 «${S.ru}»`);
-        this._spawn(name, o, d, id, castId, true);
-        if (name !== 'Inferno') this.api.net()?.send({ t: 'cast', n: name, o: [o.x, o.y, o.z].map(r3), d: [d.x, d.y, d.z].map(r4), id: castId }, true);
+        this._spawn(name,o,d,id,castId,true,reach);
+        if (name !== 'Inferno') this.api.net()?.send({ t: 'cast', n: name, o: [o.x, o.y, o.z].map(r3), d: [d.x, d.y, d.z].map(r4), id: castId, ...(reach===undefined?{}:{reach:r3(reach)}) }, true);
     }
 
     startFeatherfall(direction) {
@@ -695,10 +705,10 @@ export class OpushkaSpells {
         if (!SPELLS[m.n] || ['gather','hit','utility','light'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
-        this._spawn(m.n, o, d, m.from, m.id, false);
+        this._spawn(m.n,o,d,m.from,m.id,false,Number.isFinite(m.reach)?clamp(m.reach,0,DUEL_RANGE.MAX*.52):undefined);
     }
 
-    _spawn(name, o, d, by, castId, mine) {
+    _spawn(name,o,d,by,castId,mine,reach) {
         const S = SPELLS[name];
         if (S.kind === 'shield') { this._shield(name, o, d, by); if(mine)this._succeeded(name);return; }
         if (S.kind === 'fire') { if(mine&&this.api.ignite?.())this._succeeded(name);return; }
@@ -714,11 +724,11 @@ export class OpushkaSpells {
         halo.scale.setScalar(S.size * (S.kind === 'orb' ? 9 : 11));
         core.add(halo); halo.scale.divideScalar(S.size);
         this.api.scene.add(core);
-        const b = { name, S, by, id: castId, mine, p: o.clone(), v: d.clone().multiplyScalar(S.speed), age: 0, core, halo, hand: o.clone(), dir: d.clone(), done: false, spin: Math.random() * 6 };
+        const b = { name, S, by, reach:S.slow?(reach??DUEL_RANGE.EMPTY*.52):null, id: castId, mine, p: o.clone(), v: d.clone().multiplyScalar(S.speed), age: 0, core, halo, hand: o.clone(), dir: d.clone(), done: false, spin: Math.random() * 6 };
         if (S.kind === 'bolt') b.streak = this._makeBeam(S.color, S.core);
         this.bolts.push(b);
         this._castFx(b);
-        this.sound(name === 'BombardoMaxima' ? 'castMax' : S.incendiary?'fireball':S.kind === 'orb' ? 'cast' : name === 'AvadaKedavra' ? 'avada' : name.startsWith('Ice') ? 'ice' : name.startsWith('Jolt') ? 'jolt' : 'bolt', o, S.kind === 'orb' ? 1 : 0.8, S.color);
+        this.sound(name === 'BombardoMaxima' ? 'castMax' : S.incendiary?'fireball':S.slow?'dust':S.kind === 'orb' ? 'cast' : name === 'AvadaKedavra' ? 'avada' : name.startsWith('Ice') ? 'ice' : name.startsWith('Jolt') ? 'jolt' : 'bolt', o, S.kind === 'orb' ? 1 : 0.8, S.color);
     }
 
     castGust(name,origin,direction,caster,mine) {
@@ -884,6 +894,8 @@ export class OpushkaSpells {
         }
         if (S.grav) b.v.y -= S.grav * dt;
         b.p.addScaledVector(b.v, dt);
+        const spent=b.reach!=null&&b.p.distanceToSquared(b.hand)>=b.reach**2;
+        if(spent)b.p.copy(b.hand).addScaledVector(b.dir,b.reach);
         b.core.position.copy(b.p);
         if (b.streak) {
             const tail = b.p.clone().addScaledVector(b.dir, -Math.min(2.8, b.age * S.speed));
@@ -918,7 +930,7 @@ export class OpushkaSpells {
         if (S.kind === 'bolt' && this._tryClash(b, a, a.clone().lerp(b.p, endAt))) return;
         if (world && world.t < ht) { this._onWorld(b, world); return; }
         if (hit) { this._onBody(b, a.clone().lerp(b.p, ht), hit); return; }
-        if (b.age > (S.life || 2.5)) { if (S.kind==='orb'&&!S.incendiary) this._explode(b,b.p.clone()); else this._fizzle(b); }
+        if (spent||b.reach==null&&b.age>(S.life||2.5)) { if (S.kind==='orb'&&!S.incendiary) this._explode(b,b.p.clone()); else this._fizzle(b); }
     }
 
     _makeBeam(color, coreColor) {
@@ -1147,6 +1159,10 @@ export class OpushkaSpells {
         if (S.kind === 'orb') { this._explode(b, p); return; }
         for (let i = 0; i < 30; i++) G.spawn(p, _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(2), i % 2 ? S.color : S.core, rnd(0.02, 0.04), rnd(0.2, 0.45), { drag: 3 });
         this.flash(p, S.color, 1.4, 0.12);
+        if(S.slow)for(let i=0;i<20;i++){
+            this.smoke.spawn(p,new V3(rnd(-1.6,1.6),rnd(.2,1.7),rnd(-1.6,1.6)),i%3?0xbc9a72:0xead6ab,
+                rnd(.08,.21),rnd(.45,.9),{grav:.55,drag:2,alpha:.63});
+        }
         this.sound('hit', p, 0.8, S.color);
         const net = this.api.net();
         if (t.kind === 'me') {
@@ -1155,6 +1171,7 @@ export class OpushkaSpells {
             net.send({ t: 'opimpact', who: t.id, by: b.by, spell: b.name, dir: b.dir.toArray().map(r3) });
         }
         else if (t.kind === 'resident') {
+            if(S.slow)t.npc.slowT=SLOW.TIME;
             const village=this.api.village();
             if(S.lift&&b.mine){
                 if(!this.levitating)this.startLift({kind:'resident',subject:t.npc,point:p},b.hand,b.dir);
@@ -1167,7 +1184,7 @@ export class OpushkaSpells {
             }
             if(S.strip)village.stripArmor?.(t.npc);
             village.hit(t.npc,b.name==='AvadaKedavra'?t.npc.hp:S.hp||0,b.dir,b.by,{
-                push:S.push||0,up:S.push?2.5+S.push*.15:0,stun:S.stun||0,freeze:S.freeze||0,
+                push:S.slow?2.2:S.push||0,hostile:!!S.slow,up:S.push?2.5+S.push*.15:0,stun:S.stun||0,freeze:S.freeze||0,
             });
         }
         else if (t.kind === 'pig') this._pigHit(t.i, b.name, b.dir, 1);
@@ -1419,6 +1436,13 @@ export class OpushkaSpells {
     hurtMe(name, dir, by, o = null) {
         const me = this.me, S = SPELLS[name], P = this.api.player();
         if (me.dead) return;
+        if(S.slow){
+            P.slowT=SLOW.TIME;
+            P.vel.addScaledVector(dir,2.6);
+            this.api.hud('Даст · песок в глазах, вы движетесь медленнее');
+            this.api.pain('sand');
+            return;
+        }
         if(S.incendiary){this.igniteBody({kind:'me'},by);return;}
         const sphere = this.shields.find((s) => s.by === this._myId() && s.sphere);
         if (sphere && !S.pierce && !o) return; // (inside my own sphere: only Avada passes)
@@ -1555,6 +1579,7 @@ export class OpushkaSpells {
         else if (S.stun) { throwIt(1, 0); pg.ko = 8; pg.hp -= S.hp; }
         else if (S.push) { throwIt(S.push * 0.9, 3 + S.push * 0.2); pg.ko = 2; pg.hp -= S.hp; }
         else if (S.freeze) { pg.frozen = S.freeze; pg.ko = S.freeze; throwIt(0, 0); pg.hp -= S.burn * S.freeze * 0.5; }
+        else if(S.slow){pg.slowT=SLOW.TIME;throwIt(1.85,.55);pg.ko=.45;}
         else if (S.disarm) { throwIt(2, 1); pg.ko = 0.8; } // (a pig has no wand: only the shove)
         this.api.oink(pg);
         if (pg.hp <= 0) { pg.dead = true; pg.ko = 1e9; pg.state = 'ko'; pg.deadAt = performance.now(); }
@@ -1587,6 +1612,7 @@ export class OpushkaSpells {
                 ph += 2 * Math.PI * (tone * (1 + 0.6 * k)) / sr; d[i] = (y * 1.4 + (tone ? Math.sin(ph) * 0.35 + Math.sin(ph * 2.01) * 0.12 : 0)) * env; }
         });
         this.snd = {
+            dust: whoosh(.46,575,185,0),
             fireball: whoosh(.42,250,385,72),
             gust: whoosh(.72,210,610,0),
             creak: whoosh(.48,115,330,98),

@@ -9,6 +9,7 @@ import { stallTrades, SHOPS } from '../src/game/MarketGoods.js';
 import { VillagerBrain } from '../src/game/VillagerBrain.js';
 import { SpeechBubble } from '../src/ui/SpeechBubble.js';
 import { armKnight, prepareSword, swingSword } from './opushka-swords.js';
+import { slowFactor, tickSlow } from '../src/game/Slow.js';
 import { Attention, ATT, mayNotice } from '../src/game/Attention.js';
 import { Speech } from '../src/audio/Speech.js';
 import { HERO } from './opushka-spells.js';
@@ -1333,6 +1334,7 @@ export class OpushkaVillage {
         }
         for (const person of this.people) {
             const { pos, vel, profile, rig } = person;
+            tickSlow(person,dt);
             const nearby = pos.distanceToSquared(player.pos) < 100 ** 2;
             rig.holder.visible = nearby;
             if (!nearby) { if (rig.cape) rig.cape.mesh.visible = false; continue; }
@@ -1377,7 +1379,7 @@ export class OpushkaVillage {
                 walk.clampLength(0,1);
             }
             const stamina=Math.max(.75,Math.min(1.19,Math.sqrt(75/person.mass)));
-            const speed = (enemy||fetching ? 3.25 : 1.04)*stamina;
+            const speed = (enemy||fetching ? 3.25 : 1.04)*stamina*slowFactor(person);
             const goal = vel.clone().lerp(walk.multiplyScalar(speed), 1 - Math.exp(-dt * 4*stamina));
             if (person.hurt <= 0) vel.copy(goal);
             else vel.multiplyScalar(Math.exp(-dt * 2.6));

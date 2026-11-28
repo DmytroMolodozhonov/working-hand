@@ -18,6 +18,7 @@ body.playing:not(.nohud) #op-equipment{display:grid;}
 .op-armor-cell svg{width:72%;stroke:#d5c9a9;opacity:.66;fill:#bfbda923;stroke-width:1.1;stroke-linecap:round;stroke-linejoin:round;}
 .op-armor-cell.occupied svg{opacity:1;fill:var(--piece);}
 
+#damage-flash.sand{background:radial-gradient(ellipse at 50% 48%,transparent 19%,rgba(190,155,112,.28) 55%,rgba(157,111,64,.74) 100%)}
 </style></head><body>
 <title>Опушка</title>
 <!-- (the author 23.11: «интерфейс Опушки должен быть такой же, как у нас в обычной игре… и загрузка тоже»): the game's own look -->
@@ -145,6 +146,7 @@ import { OpushkaSpells, HERO } from './opushka-spells.js';
 import { PortalLoader } from '../src/ui/PortalLoader.js';
 import { ZnsArms } from './opushka-hands.js';
 import { makeItemModel, describeItem } from '../src/game/ItemTypes.js';
+import { slowFactor, tickSlow } from '../src/game/Slow.js';
 import { waterFloor } from '../src/game/WaterWalk.js';
 import { fallEntry, playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { STACK } from '../src/game/Inventory.js';
@@ -205,7 +207,7 @@ function spellHud(t) { const el = document.getElementById('voice-debug'); if (!e
 function gameNotify(text, ms = 5000) { let box = document.getElementById('hud-notify'); if (!box) { box = document.createElement('div'); box.id = 'hud-notify'; document.body.appendChild(box); }
   const item = document.createElement('div'); item.className = 'hud-notify-item'; item.textContent = text; box.appendChild(item); while (box.children.length > 4) box.firstChild.remove();
   setTimeout(() => { item.style.opacity = '0'; }, ms); setTimeout(() => item.remove(), ms + 600); }
-function painFlash(k) { const f = document.getElementById('damage-flash'); if (!f) return; f.classList.remove('hidden', 'active'); void f.offsetWidth; f.classList.add('active'); void k; }
+function painFlash(k) { const f = document.getElementById('damage-flash'); if (!f) return; f.classList.remove('hidden', 'active'); f.classList.toggle('sand',k==='sand'); void f.offsetWidth; f.classList.add('active'); void k; }
 
 const $ = s => document.querySelector(s);
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -1519,6 +1521,7 @@ function collide(p){
 }
 const joy={x:0,y:0,id:null,lookId:null,lx:0,ly:0};
 function updatePlayer(dt){
+  tickSlow(player,dt);
   let fx=0,fz=0;if(!AUTO){if(keys.KeyW||keys.ArrowUp)fz+=1;if(keys.KeyS||keys.ArrowDown)fz-=1;if(keys.KeyA||keys.ArrowLeft)fx-=1;if(keys.KeyD||keys.ArrowRight)fx+=1;}
   if(!AUTO){fx+=joy.x;fz+=-joy.y;}
   // (the author 23.11: «управление должно быть через камеру», as in the game: the head looks and turns the body, stepping on the spot walks,
@@ -1530,7 +1533,7 @@ function updatePlayer(dt){
   player.crouch=cam?cam.crouch:!AUTO&&!!(keys.ControlLeft||keys.ControlRight||keys.KeyX);
   const sp=player.crouch?(run?1.8:0.95):cam?1.65+(4.6-1.65)*clamp((cam.k-0.25)/0.6,0,1):run?4.6:1.65;const my=cam?player.walkYaw:player.yaw;
   const fw=new V3(-Math.sin(my),0,-Math.cos(my)),rt=new V3(Math.cos(my),0,-Math.sin(my));
-  const target=fw.multiplyScalar(fz*sp).addScaledVector(rt,fx*sp);
+  const target=fw.multiplyScalar(fz*sp).addScaledVector(rt,fx*sp).multiplyScalar(slowFactor(player));
   if(player.swimming){
     target.multiplyScalar(0.58);
     const [dx,dz]=flowAt(player.pos.x,player.pos.z);
@@ -2831,6 +2834,7 @@ function netPig(pg,dt){const N=pg.net,k=1-Math.exp(-dt*6);const px=pg.pos.x,py=p
 function updatePigs(dt){
   if(!pigShared)return;dt=Math.min(dt,0.05);if(dt<=0)return;const t=U.uTime.value;const pp=player.pos;
   for(const pg of pigs){
+    tickSlow(pg,dt);
     const g=groundH(pg.pos.x,pg.pos.z);let dPlayer=Math.hypot(pg.pos.x-pp.x,pg.pos.z-pp.z);for(const o of mpNet.others())dPlayer=Math.min(dPlayer,Math.hypot(pg.pos.x-o.x,pg.pos.z-o.z)); // (a friend frightens a pig as I do)
     pg.stateT-=dt;let flap=0;
     if(pg.levitated){pg.walk=0;}else if(pg.ko>0&&!pg.net){flap=koPig(pg,dt);}else if(pg.net){flap=netPig(pg,dt);}else if(pg.state==='fly'||pg.state==='land'||pg.state==='takeoff'){
@@ -2839,7 +2843,7 @@ function updatePigs(dt){
       if(pg.state==='fly'&&dist<4)pickFlyTarget(pg);
       if(pg.state==='fly'&&pg.stateT<0){pg.state='land';const a=pg.r()*Math.PI*2,d=pg.r()*45;pg.target.set(MEADOW[0]+Math.cos(a)*d,0,MEADOW[1]+Math.sin(a)*d*0.85);pg.target.y=groundH(pg.target.x,pg.target.z);}
       const spd=pg.state==='land'?clamp(dist*0.6,1.2,4.5):5.2;
-      const desired=to.normalize().multiplyScalar(spd);
+      const desired=to.normalize().multiplyScalar(spd*slowFactor(pg));
       if(pg.state!=='takeoff')pg.vel.lerp(desired,1-Math.exp(-dt*0.9));
       // keep above the trees outside the meadow
       if(forestAt(pg.pos.x,pg.pos.z)>0.3&&pg.pos.y<g+26)pg.vel.y+=6*dt;
@@ -2856,7 +2860,7 @@ function updatePigs(dt){
     }else{ // on the ground: wander and graze
       pg.walkT=(pg.walkT||0)-dt;
       if(pg.walkT<=0){if(pg.r()<0.45){const a=pg.r()*Math.PI*2;pg.target.set(pg.pos.x+Math.cos(a)*(2+pg.r()*5),0,pg.pos.z+Math.sin(a)*(2+pg.r()*5));if(forestAt(pg.target.x,pg.target.z)>0.4)pg.target.set(MEADOW[0],0,MEADOW[1]);}else pg.target.copy(pg.pos);pg.walkT=2+pg.r()*4;}
-      const to=new V3(pg.target.x-pg.pos.x,0,pg.target.z-pg.pos.z);const d=to.length();const v=d>0.3?0.7:0;
+      const to=new V3(pg.target.x-pg.pos.x,0,pg.target.z-pg.pos.z);const d=to.length();const v=d>0.3?0.7*slowFactor(pg):0;
       if(v>0){to.normalize();const ny=Math.atan2(to.x,to.z);pg.yaw+=wrapA(ny-pg.yaw)*(1-Math.exp(-dt*3));pg.pos.x+=Math.sin(pg.yaw)*v*dt;pg.pos.z+=Math.cos(pg.yaw)*v*dt;}
       pg.walk=lerp(pg.walk,v>0?1:0,1-Math.exp(-dt*5));pg.pos.y=groundH(pg.pos.x,pg.pos.z);spr(pg.roll,0,dt,2,0.8);pg.pitch=lerp(pg.pitch,0,1-Math.exp(-dt*4));
       if(pg.stateT<0||(dPlayer<4&&player.pos.y<pg.pos.y+2)){if(dPlayer<4)audio.oink&&audio.oink(pg,1.4);pg.state='takeoff';pg.vel.set(Math.sin(pg.yaw)*2,3,Math.cos(pg.yaw)*2);pg.stateT=15+pg.r()*25;}
