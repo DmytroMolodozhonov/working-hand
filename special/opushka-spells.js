@@ -34,6 +34,7 @@ import { OpushkaFlasks } from './opushka-flasks.js';
 import { OpushkaCauldrons } from './opushka-cauldrons.js';
 import { OpushkaQuake } from './opushka-quake.js';
 import { OpushkaBreakthrough } from './opushka-breakthrough.js';
+import { OpushkaAirBubble } from './opushka-air-bubble.js';
 import { isDrawdown } from '../src/game/Drawdown.js';
 import { WHIRL } from '../src/game/WhirlRules.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
@@ -101,6 +102,7 @@ export const SPELLS = {
     EarthquakeMaxima: {ru:'Earthquake Maxima',kind:'quake',hp:DAMAGE.EarthquakeMaxima,push:5,toss:6,stun:2.5},
     Breakthrough: {ru:'Breakthrough',kind:'wallrise'},
     BreakthroughMaxima: {ru:'Breakthrough Maxima',kind:'wallrise'},
+    AirBubble: {ru:'Air Bubble',kind:'airBubble'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -188,6 +190,7 @@ export class OpushkaSpells {
         this.cauldrons=new OpushkaCauldrons(this);
         this.quake=new OpushkaQuake(this,SPELLS);
         this.breakthrough=new OpushkaBreakthrough(this);
+        this.airBubble=new OpushkaAirBubble(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -288,7 +291,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Attack'&&this.whirl?.mine)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -396,6 +399,11 @@ export class OpushkaSpells {
         if(S?.kind==='wallrise'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
             else this.breakthrough.cast(name);
+            return;
+        }
+        if(S?.kind==='airBubble'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
+            else this.airBubble.cast(name);
             return;
         }
         if(water){this.castWaterball(name,boost);return;}
@@ -1193,7 +1201,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(!SPELLS[name]||['context','wallrise','quake'].includes(SPELLS[name].kind))return false;
+        if(!SPELLS[name]||['context','wallrise','quake','airBubble'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1206,7 +1214,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         this.noteInvisibleAction(m.from);
@@ -1495,6 +1503,7 @@ export class OpushkaSpells {
         this.cauldrons?.update(dt);
         this.quake?.update(dt);
         this.breakthrough?.update(dt);
+        this.airBubble?.update(dt);
         this.whirl?.update(dt);
         this.fireworks?.update(dt);
         this.stepLift(dt);

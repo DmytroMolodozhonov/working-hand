@@ -7,6 +7,7 @@ import { OpushkaWhirl } from '../../special/opushka-whirl.js';
 import { pressSurface } from '../../special/opushka-drawdown.js';
 import { OpushkaFlasks } from '../../special/opushka-flasks.js';
 import { OpushkaCauldrons } from '../../special/opushka-cauldrons.js';
+import { OpushkaAirBubble } from '../../special/opushka-air-bubble.js';
 
 const landscape = {
     groundH: () => -5,
@@ -14,6 +15,44 @@ const landscape = {
     trees: () => [],
     rocks: () => [],
 };
+
+test('Air Bubble reserves the guest cost once and only the host can confirm it', () => {
+    const pos = new Vector3(2, -2.2, 2);
+    const requests = [], replies = [], successes = [];
+    const guestNet = { isClient: true, send: msg => requests.push(msg) };
+    const hostNet = {
+        isHost: true, send: msg => replies.push({ ...msg, from: 'H' }),
+        sendTo: (id, msg) => replies.push(msg),
+    };
+    const setup = (id, net) => ({
+        api: {
+            scene: new Scene(), player: () => ({ pos }), waterAt: () => true,
+            net: () => net, armsLive: () => false, hud() {},
+        },
+        mana: 20, maxMana: 20, _seq: 0, _myId: () => id, _bodyOf: () => pos,
+        _succeeded: name => successes.push(name), sound() {},
+    });
+    const guestState = setup('guest', guestNet);
+    const guest = new OpushkaAirBubble(guestState);
+    const host = new OpushkaAirBubble(setup('H', hostNet));
+    guest.cast('AirBubble');
+    guest.cast('AirBubble');
+    assert.equal(guestState.mana, 16);
+    assert.equal(requests.length, 1);
+    const packet = { ...requests[0], from: 'guest' };
+    host.message(packet, hostNet);
+    host.message(packet, hostNet);
+    assert.equal(host.bubbles.size, 1);
+    assert.deepEqual(replies[0], replies[1]);
+    guest.message({ ...replies[0], from: 'another guest' }, guestNet);
+    assert.equal(guest.bubbles.size, 0);
+    guest.message(replies[0], guestNet);
+    guest.message(replies[1], guestNet);
+    assert.equal(guest.bubbles.get('guest').left, 30);
+    assert.equal(guest.pending, null);
+    assert.deepEqual(successes, ['AirBubble']);
+    assert.equal(guestState.mana, 16);
+});
 
 test('Drawdown caps cumulative depth at six and preserves protected grid nodes',()=>{
     const point=new Vector3(),grid={step:2,half:10,size:11},pressure=new Map(),total=new Map();

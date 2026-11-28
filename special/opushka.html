@@ -76,6 +76,10 @@ body.creative #hud{display:none!important}
 #pause-main{display:flex!important;flex-direction:column;align-items:center;gap:12px}
 .op-opts{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;font-size:.9rem;opacity:.95}.op-opts span{width:100%;text-align:center;opacity:.7;font-size:.85rem;letter-spacing:.04em}
 .pause-box .op-opts button{display:inline-block;width:auto;margin:0;font-size:.95rem;padding:8px 14px}
+#air-hud{position:fixed;z-index:8;top:calc(55px + env(safe-area-inset-top,0px));left:calc(14px + env(safe-area-inset-left,0px));min-width:110px;padding:5px 9px;color:#defbff;font:600 12px/1.2 system-ui;text-shadow:0 1px 3px #142737;background:rgba(10,24,31,.63);border-radius:9px;pointer-events:none}
+body.creative #air-hud{top:calc(14px + env(safe-area-inset-top,0px))}
+body.nohud #air-hud{display:none}
+#air-fill{width:100%;height:6px;margin:3px 0 0;display:block;accent-color:#73d4f0}
 </style>
 
 <canvas id="c"></canvas>
@@ -111,6 +115,7 @@ body.creative #hud{display:none!important}
 <div id="opHud"><span id="hudL"></span><span id="hudR"></span></div>
 <!-- the game's HUD pieces (the same ids and look as index.html): health, the words heard, the pause menu -->
 <div id="hud"><div id="hp-col"><div id="hp-container"><div id="hp-bar-fill"></div><span id="hp-text">HP: 20/20</span></div></div></div>
+<div id="air-hud" hidden><span id="air-time"></span><progress id="air-fill" value="20" max="20" aria-label="Воздух"></progress></div>
 <div id="voice-debug" style="position:absolute;top:10px;left:50%;transform:translateX(-50%);color:#ffeaa7;font-size:12px;font-weight:normal;font-family:sans-serif;z-index:9999;text-shadow:1px 1px 2px #000;pointer-events:none;text-align:center;background:rgba(0,0,0,.3);padding:5px 10px;border-radius:5px;display:none"></div>
 <div id="damage-flash" class="hidden"></div>
 <div id="pause-menu" class="hidden"><div class="pause-box"><div class="pause-title">Пауза</div>
@@ -173,7 +178,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,
@@ -195,7 +200,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   },
   airGust:(...args)=>airFx.gust(...args),blowItems:push=>inventory?.blowLoose(push),
   fallResident:(state,dir,force)=>tipAvatar(state.rig,state,dir,force),liftFloor:(x,z,y)=>bodyWorld.floor(x,z,y),
-  flourishFloor,
+  flourishFloor,breathHud,
   invisibleAppearance:()=>[charRoot,charCustom?.wrap,inventory?.held.L?.model,inventory?.held.R?.model],
   knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
@@ -229,6 +234,16 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
 window.__spells = spells; mpNet.spells = spells;
 let _hudT = 0;
 let _hpShown = -1;
+const airHud=document.getElementById('air-hud'),airTime=document.getElementById('air-time'),airFill=document.getElementById('air-fill');
+let airLabel='';
+function breathHud(show,bubble,air){
+  const visible=show||bubble>0;
+  if(airHud.hidden===visible)airHud.hidden=!visible;
+  if(!visible)return;
+  const label=bubble?'Воздушный пузырь · '+Math.ceil(bubble)+' с':'Воздух · '+Math.ceil(air)+' с';
+  if(label!==airLabel){airLabel=label;airTime.textContent=label;}
+  if(Math.abs(airFill.value-air)>.08)airFill.value=air;
+}
 function updateHp() { const h = Math.max(0, Math.round(spells.me.hp)); if (h === _hpShown) return; _hpShown = h; const el = document.getElementById('hp-bar-fill'); if (el) el.style.width = (h / HERO.HP * 100) + '%'; const tx = document.getElementById('hp-text'); if (tx) tx.textContent = `HP: ${h}/${HERO.HP}`; }
 /** The words heard / the spell cast — the game's own line at the top (Hud.setVoice). */
 function spellHud(t) { const el = document.getElementById('voice-debug'); if (!el) return; el.textContent = t; el.style.display = 'block'; clearTimeout(_hudT); _hudT = setTimeout(() => { el.style.display = 'none'; }, 2600); }
