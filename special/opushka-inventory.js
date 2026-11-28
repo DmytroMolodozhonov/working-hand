@@ -423,6 +423,12 @@ export class OpushkaInventory extends Inventory {
         return entry;
     }
 
+    dropLoose(item,position,velocity) {
+        const entry=this.placeLoose(item,position);
+        entry.body=new RigidProp(entry.model,{vel:velocity});
+        return entry;
+    }
+
     scatterArmor(items,position) {
         items.forEach((item,i)=>{
             const a=(i+.5)*Math.PI*.69;

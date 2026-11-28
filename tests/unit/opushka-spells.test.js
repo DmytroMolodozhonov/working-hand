@@ -5,6 +5,7 @@ import { OpushkaSpells, SPELLS } from '../../special/opushka-spells.js';
 import { OpushkaInventory } from '../../special/opushka-inventory.js';
 import { OpushkaWhirl } from '../../special/opushka-whirl.js';
 import { pressSurface } from '../../special/opushka-drawdown.js';
+import { OpushkaFlasks } from '../../special/opushka-flasks.js';
 
 const landscape = {
     groundH: () => -5,
@@ -36,6 +37,32 @@ test('Drawdown Maxima affects distant nodes and stops at nine units of depth',()
     assert.ok(total.get(63)>0);
     assert.equal(total.has(64),false);
     assert.ok([...total.values()].every(depth=>depth<=9));
+});
+
+test('a guest pays for a shore flask only once and recovers mana when the host refuses',()=>{
+    const requests=[];
+    const net={localId:'guest',isClient:true,send:message=>requests.push(message)};
+    const spells=new OpushkaSpells({
+        net:()=>net,inventory:()=>({loose:[],slots:[]}),flaskSand:()=>({n:1}),hud(){},
+    });
+    spells.maxMana=spells.mana=20;
+    spells._worldHit=()=>null;
+    const flasks=new OpushkaFlasks(spells);
+    let produced=0;
+    flasks.complete=message=>produced+=message.n;
+    const o=new Vector3(0,2,0),d=new Vector3(0,-1,0);
+    flasks.cast(o,d);
+    flasks.cast(o,d);
+    assert.equal(spells.mana,15);
+    assert.equal(requests.length,1);
+    flasks.grant({id:requests[0].id,cast:null});
+    assert.equal(spells.mana,20);
+    flasks.cast(o,d);
+    const result={id:requests[1].id,cast:{n:1}};
+    flasks.grant(result);
+    flasks.grant(result);
+    assert.equal(produced,1);
+    assert.equal(spells.mana,15);
 });
 
 test('Liquidation checks the first held item, including the active wand', () => {

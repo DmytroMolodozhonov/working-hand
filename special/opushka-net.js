@@ -199,6 +199,12 @@ export class OpushkaNet {
             return;
         }
         if (m.t === 'cast' && m.from !== net.localId) { this.spells?.netCast(m); return; }
+        if(net.isHost&&m.t==='opflask-ask'&&m.from){this.spells?.flasks?.requested(m,m.from);return;}
+        if(net.isClient&&m.t==='opflask-grant'&&m.from==='H'){this.spells?.flasks?.grant(m);return;}
+        if(m.t==='opflask-show'&&m.from&&m.from!==net.localId){
+            this.spells?.flasks?.receive(m,m.from==='H'?m.by:m.from);
+            return;
+        }
         if(net.isHost&&m.t==='opdrawdown-request'&&m.from){this.spells?.drawdown?.requested(m,m.from);return;}
         if(net.isClient&&m.from==='H'&&m.t==='opdrawdown'){this.spells?.drawdown?.receive(m);return;}
         if(net.isClient&&m.from==='H'&&m.t==='opdrawdown-snapshot'){this.spells?.api.applySubsidence(m.edits);return;}

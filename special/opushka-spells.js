@@ -30,6 +30,7 @@ import { mayCast } from '../src/game/Concentration.js';
 import { OpushkaFireworks } from './opushka-fireworks.js';
 import { OpushkaWhirl } from './opushka-whirl.js';
 import { OpushkaDrawdown } from './opushka-drawdown.js';
+import { OpushkaFlasks } from './opushka-flasks.js';
 import { isDrawdown } from '../src/game/Drawdown.js';
 import { WHIRL } from '../src/game/WhirlRules.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
@@ -91,6 +92,7 @@ export const SPELLS = {
     Spiralis: {ru:'Спиралис',kind:'context'},
     Drawdown: {ru:'Drawdown',kind:'utility'},
     DrawdownMaxima: {ru:'Drawdown Maxima',kind:'utility'},
+    CreateFlask: {ru:'Create a Flask',kind:'utility'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -174,6 +176,7 @@ export class OpushkaSpells {
         this.fireworks=new OpushkaFireworks(this);
         this.whirl=new OpushkaWhirl(this,SPELLS);
         this.drawdown=new OpushkaDrawdown(this);
+        this.flasks=new OpushkaFlasks(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -273,7 +276,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Attack'&&this.whirl?.mine)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -363,19 +366,33 @@ export class OpushkaSpells {
             if (S && !this.me.dead) this.api.hud(this.me.frozen > 0 ? '❄️ Во льду не поколдуешь' : '💫 Вы оглушены');
             return;
         }
-        if(this.fireworks?.run&&(name==='Fireworks'||!mayCast('Fireworks',name))){
+        const building=name==='CreateFlask';
+        if(this.fireworks?.run&&(name==='Fireworks'||!mayCast('Fireworks',name,{isBuild:building}))){
             this.api.hud('🎆 Салют ещё идёт — «Стоп», чтобы закончить');
             return;
         }
-        if(this.drawdown?.mine&&(this.supportsDrawdown(name)||!mayCast('Drawdown',name))){
+        if(this.drawdown?.mine&&(this.supportsDrawdown(name)||!mayCast('Drawdown',name,{isBuild:building}))){
             this.api.hud('Сначала завершите Drawdown командой «Стоп»');
             return;
         }
         if(name==='Maxima'){this.castMaxima();return;}
         if(water){this.castWaterball(name,boost);return;}
-        if ((this.me.wandOut || this.api.wandHeld?.() === false) && S.kind !== 'shield' && S.kind!=='fireFlower' && !(this.noHarm&&name==='Fireworks') && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
+        if ((this.me.wandOut || this.api.wandHeld?.() === false) && !building && S.kind !== 'shield' && S.kind!=='fireFlower' && !(this.noHarm&&name==='Fireworks') && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
         if (this.api.knows?.(name) === false) { this.api.hud('Сначала изучите это заклинание со свитка'); return; }
         if(name==='Spiralis'){this.whirl.cast();return;}
+        if(name==='CreateFlask'){
+            const primary=this.api.wandHand?.()||'R';
+            if((this.me.wandOut||this.api.wandHeld?.()===false)&&this.api.armsLive()){
+                const hand=[primary,primary==='R'?'L':'R'].find(side=>this.api.armRaised?.(side));
+                const grip=hand&&this.waterGrip(hand);
+                if(grip)this.flasks.cast(grip.p,grip.d,hand);
+                else this.api.hud('Поднимите руку и скажите «Create a Flask»');
+            }else{
+                const {o,d}=this.aim(false);
+                this.flasks.cast(o,d,primary);
+            }
+            return;
+        }
         const canonical = name === 'SapiraDuel' ? 'Sapira' : name === 'LevitateDuel' ? 'Levitation' : name;
         const cost = SPELL_COST[canonical] ?? 0;
         if (!this.noHarm && this.mana < cost) { this.api.hud('Не хватает маны'); return; }
@@ -1446,6 +1463,7 @@ export class OpushkaSpells {
         const { U } = this.api;
         this._me(dt);
         this.drawdown?.update(dt);
+        this.flasks?.update(dt);
         this.whirl?.update(dt);
         this.fireworks?.update(dt);
         this.stepLift(dt);
@@ -2453,7 +2471,7 @@ export class OpushkaSpells {
     sound(kind, p, vol = 1, _color, options = null) {
         const C = this.api.audio(); if (!C) return;
         this.makeSounds(C);
-        if(!this.snd[kind]&&kind.startsWith('fxFw')&&SPELL_GEN[kind]){
+        if(!this.snd[kind]&&SPELL_GEN[kind]){
             const samples=SPELL_GEN[kind](SPELL_SR);
             const buffer=C.createBuffer(1,samples.length,SPELL_SR);
             buffer.getChannelData(0).set(samples);
