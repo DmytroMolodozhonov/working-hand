@@ -1374,7 +1374,8 @@ export class OpushkaVillage {
                 this.api.animate(rig, dt, 0, person);
                 continue;
             }
-            const enemy = person.alert && this.api.body(person.caster);
+            const target = person.alert && this.api.body(person.caster);
+            const enemy = target&&!this.api.hiddenByDust?.(pos,target)?target:null;
             const distance = enemy ? enemy.distanceTo(pos) : Infinity;
             person.talking = Math.max(0, (person.talking || 0) - dt);
             const listening = !enemy && (person.talking > 0 || speaker === person.id)

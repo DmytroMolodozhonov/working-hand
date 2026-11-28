@@ -65,6 +65,7 @@ export const SPELLS = {
     Jolt: { ru: 'Джолт', kind: 'bolt', speed: 13, color: 0xa9d6ff, core: 0xeaf6ff, size: 0.035, hp: 3, push: 7, life: 2.2 },
     JoltMaxima: { ru: 'Джолт Максима', kind: 'bolt', speed: 13, color: 0xc4e4ff, core: 0xffffff, size: 0.05, hp: 9, push: 15, life: 2.2 },
     Sands: {ru:'Даст', kind:'bolt',speed:13,color:0xd2b48c,core:0xfff1cf,size:.041,slow:true},
+    EarthDust: {ru:'Earth Veil',kind:'earthVeil'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
     AvadaKedavra: { ru: 'Авада Кедавра', kind: 'bolt', speed: 12, color: 0x1f8a2a, core: 0x9dff3a, size: 0.06, hp: DAMAGE.AvadaKedavra, pierce: true, life: 2.6 },
@@ -127,6 +128,7 @@ export class OpushkaSpells {
         this.clashes = new Map();
         this.shields = [];   // {by, pos, dir, sphere, t, life, mesh}
         this.douseSprays=new Map();
+        this.earthVeils=[];
         this.clods = null;
         this.me = { hp: HERO.HP, stun: 0, frozen: 0, burn: 0, dead: 0, fall: 0, wandOut: null, knock: new V3() };
         this._seq = 0;
@@ -229,7 +231,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Maxima'&&this.waterball?.state)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting')) return;
+        if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
         this.cast(spoken,spoken==='Waterball'&&/max|макс/i.test(command));
@@ -329,7 +331,12 @@ export class OpushkaSpells {
             return;
         }
         if(S.kind==='vacuum'&&this.douseSprays.has(this._myId()))return;
-        let { o, d } = this.aim(name!=='WindMaxima'&&!S.lift&&!['gather','utility','light','impulse','vacuum'].includes(S.kind));
+        let { o, d } = this.aim(name!=='WindMaxima'&&!S.lift&&!['gather','utility','light','impulse','vacuum','earthVeil'].includes(S.kind));
+        if(S.kind==='earthVeil'){
+            const hit=this._worldHit(o,o.clone().addScaledVector(d,13.2),0,true);
+            if(hit?.kind!=='ground'||hit.n.y<.54){this.api.hud('Направьте палочку на землю');return;}
+            o=hit.p;
+        }
         if(name==='WindMaxima'||S.kind==='vacuum'){
             const chest=this.api.player().pos.clone().add(new V3(0,1.14,0));
             if(pointsUp(d)||pointsAtSelf(o,d,chest)){o=chest;d=new V3(0,1,0);}
@@ -977,6 +984,15 @@ export class OpushkaSpells {
             this.sound('gust',o,.55);
             return;
         }
+        if(S.kind==='earthVeil'){
+            this.earthVeils.push({point:o.clone(),center:o.clone().add(new V3(0,1.02,0)),by,age:0,puff:0});
+            if(this.earthVeils.length>8)this.earthVeils.shift();
+            this.clods.burst(o,32,1.45);
+            this.flash(o,0xdfba86,2.1,.19);
+            this.sound('boom',o,.6);
+            if(mine)this._succeeded(name);
+            return;
+        }
         const material=S.incendiary?this.fireMat.clone():new THREE.MeshBasicMaterial({color:new THREE.Color(S.core).multiplyScalar(2.2),toneMapped:false});
         if(S.incendiary)material.uniforms.uK.value=.35;
         const core = new THREE.Mesh(S.incendiary?this.fireGeo:this.coreGeo,material);
@@ -1055,6 +1071,36 @@ export class OpushkaSpells {
         if(mine&&affected)this._succeeded(name);
     }
 
+    hiddenByEarthVeil(from,to) {
+        if(!this.earthVeils.length)return false;
+        const o=from.clone().add(new V3(0,1.36,0)),d=to.clone().add(new V3(0,1.1,0));
+        return this.earthVeils.some(veil=>veil.age>.18&&veil.age<5&&
+            (o.distanceToSquared(veil.center)<9||d.distanceToSquared(veil.center)<9||segSphere(o,d,veil.center,3)!==null));
+    }
+
+    stepEarthVeils(dt) {
+        const P=this.api.player(),me=this._myId();
+        this._earthEyes=Math.max(0,(this._earthEyes||0)-dt);
+        for(const veil of this.earthVeils){
+            veil.age+=dt;
+            veil.puff-=dt;
+            if(veil.age<4.4&&veil.puff<=0){
+                veil.puff=veil.age<1.15?.052:.22;
+                for(let i=0;i<(veil.age<1.15?5:2);i++){
+                    const a=rnd(0,Math.PI*2),r=rnd(.18,2.4),x=Math.cos(a),z=Math.sin(a);
+                    const p=veil.point.clone().add(new V3(x*r,rnd(.2,.65),z*r));
+                    this.smoke.spawn(p,new V3(x*.85,rnd(.6,1.7),z*.85),i%2?0xa08765:0xc5aa82,
+                        rnd(.65,1.32),rnd(2.6,4.3),{drag:1.7,alpha:.72,grow:.53});
+                }
+            }
+            if(veil.age<=.18||veil.age>=5||veil.by===me||this.me.dead||
+                Math.hypot(P.pos.x-veil.point.x,P.pos.z-veil.point.z)>3.6||Math.abs(P.pos.y-veil.point.y)>4.8)continue;
+            P.slowT=Math.max(P.slowT||0,.29);
+            if(this._earthEyes<=0){this.api.pain('sand');this._earthEyes=.52;}
+        }
+        this.earthVeils=this.earthVeils.filter(veil=>veil.age<6.5);
+    }
+
     _castFx(b) {
         const { S, p, dir } = b, G = this.glow;
         const n = b.name === 'BombardoMaxima' ? 70 : 26;
@@ -1120,6 +1166,7 @@ export class OpushkaSpells {
         this.waterball?.update(dt);
         if(this.fireWindRings.length)this.stepFireWindRings(dt);
         if(this.douseSprays.size)this.stepDouseSprays(dt);
+        if(this.earthVeils.length)this.stepEarthVeils(dt);
         this.cardilonLook?.update(dt);
         if(!this.featherfall&&!this.waterWalk&&!this.followLight)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {
