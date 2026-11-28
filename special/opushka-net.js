@@ -109,6 +109,7 @@ export class OpushkaNet {
             this._others.push(R.P.pos);
             if (!R.rig) continue;
             const T = R.target, P = R.P, k = 1 - Math.exp(-dt * 12), stale = now - R.last > 3000;
+            if(stale)R.followLight=null;
             if (!stale) { // (toward his newest place, carried on by his speed for the time it took to come)
                 const lead = Math.min(0.15, (now - R.last) / 1000);
                 P.pos.x += (T.x + T.vx * lead - P.pos.x) * k; P.pos.z += (T.z + T.vz * lead - P.pos.z) * k; P.pos.y += (T.y - P.pos.y) * k;
@@ -162,7 +163,7 @@ export class OpushkaNet {
         const fl = (P.grounded ? 1 : 0) | (P.crouch ? 2 : 0) | (P.airStyle === 'leap' ? 4 : 0) | (P.view === 'third' ? 8 : 0);
         const look = this.api.look?.();
         const appearance = look ? [look.skin, look.hairColor, look.topColor, look.hair, look.face] : undefined;
-        return { t: 'p', appearance, s: [r2(P.pos.x), r2(P.pos.y), r2(P.pos.z), r3(P.faceYaw), r3(P.yaw), r3(P.pitch), r2(P.vel.x), r2(P.vel.z), r2(P.vy), fl, r2(P.landT || 0), this.spells?.stateBits() || 0], a: [arm('L'), arm('R')], c: curl, limp:limpPose(rig,P.pos) };
+        return { t: 'p', appearance, s: [r2(P.pos.x), r2(P.pos.y), r2(P.pos.z), r3(P.faceYaw), r3(P.yaw), r3(P.pitch), r2(P.vel.x), r2(P.vel.z), r2(P.vy), fl, r2(P.landT || 0), this.spells?.stateBits() || 0], a: [arm('L'), arm('R')], c: curl, limp:limpPose(rig,P.pos), lf:this.spells?.followPose() };
     }
 
     _pigs() {
@@ -224,6 +225,11 @@ export class OpushkaNet {
         T.vyWas = T.vy;
         T.x = s[0]; T.y = s[1]; T.z = s[2]; T.fy = s[3]; T.yaw = s[4]; T.pitch = s[5]; T.vx = s[6]; T.vz = s[7]; T.vy = s[8];
         R.st = s[11] | 0; R.dead = !!(R.st & 8);
+        const lf=m.lf;
+        if(!R.dead&&Array.isArray(lf)&&lf.length===3&&lf.every(Number.isFinite)&&Math.hypot(lf[0]-s[0],lf[1]-s[1],lf[2]-s[2])<35){
+            R.followLight??=new this.api.THREE.Vector3();
+            R.followLight.fromArray(lf);
+        }else R.followLight=null;
         T.limp=(R.st&9)&&Array.isArray(m.limp)&&m.limp.length===33&&m.limp.every(v=>Number.isFinite(v)&&Math.abs(v)<3)?m.limp:null;
         T.g = !!(s[9] & 1); T.c = !!(s[9] & 2); T.leap = !!(s[9] & 4); T.third = !!(s[9] & 8); T.landT = s[10] || 0;
         R.last = performance.now();

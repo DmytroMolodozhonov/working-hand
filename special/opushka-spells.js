@@ -39,6 +39,7 @@ import { isWindRing, windRingPush } from '../src/game/WindRing.js';
 import { WALK, lowManaWarn } from '../src/game/WaterWalk.js';
 import { FEATHER, featherSpeed } from '../src/game/Featherfall.js';
 import { LEVITATE } from '../src/game/Levitation.js';
+import { FOLLOW, followStep, makeGlow } from '../src/game/WandMagic.js';
 import { fromGame, soundingLine } from '../src/audio/GameVoices.js';
 import { cardilonCost } from '../src/game/CardilonRules.js';
 import { CardilonLook } from '../src/fx/CardilonLook.js';
@@ -72,6 +73,7 @@ export const SPELLS = {
     LumosAhead: { ru: 'Люмос вперёд', kind: 'light' },
     LumosMaxima: { ru: 'Люмос Максима', kind: 'light' },
     LumosFlashlight: { ru: 'Люмос фонарь', kind: 'light' },
+    LumosFollowing: { ru: 'Люмос Следом', kind: 'light' },
     Nox: { ru: 'Нокс', kind: 'light' },
     Accio: { ru: 'Акцио', kind: 'utility' },
     Alohomora: { ru: 'Алохомора', kind: 'utility' },
@@ -537,11 +539,18 @@ export class OpushkaSpells {
     }
 
     _lightSpell(name,o,d) {
+        if(name==='LumosFollowing'){
+            if(this.followLight){this.api.hud('Свет уже летит рядом («Нокс» — погасить)');return false;}
+            this._wandLampOff();
+            const glow=makeGlow(.31);
+            glow.position.copy(o);
+            this.api.scene.add(glow);
+            this.followLight={glow,vel:d.clone().multiplyScalar(1.4),time:0};
+            return true;
+        }
         if(name==='Nox'){
-            this.wandLight?.removeFromParent();
-            this.wandBeam?.removeFromParent();
-            this.wandBeam?.target.removeFromParent();
-            this.lightName=null;
+            this._wandLampOff();
+            this._endFollowLight();
             return true;
         }
         if(!this.wandLight){
@@ -554,6 +563,78 @@ export class OpushkaSpells {
         this.lightPoint=(o||this.api.player().pos).clone().addScaledVector(d,4.2);
         this._lampStep();
         return true;
+    }
+
+    _wandLampOff() {
+        this.wandLight?.removeFromParent();
+        this.wandBeam?.removeFromParent();
+        this.wandBeam?.target.removeFromParent();
+        this.lightName=null;
+    }
+
+    _endFollowLight() {
+        const glow=this.followLight?.glow;
+        if(!glow)return;
+        glow.removeFromParent();
+        glow.material.dispose();
+        this.followLight=null;
+    }
+
+    followPose() {
+        return this.followLight?.glow.position.toArray().map(r3);
+    }
+
+    _followStep(dt) {
+        const follow=this.followLight,P=this.api.player();
+        if(follow){
+            if(!this.noHarm)this.mana=Math.max(0,this.mana-FOLLOW.DRAIN*dt);
+            if(this.me.dead || !this.noHarm&&this.mana<=0){
+                this._endFollowLight();
+                if(!this.me.dead)this.api.hud('Мана кончилась — светлячок погас');
+            }else{
+                const {glow,vel}=follow,side=.49+Math.sin(follow.time*.7)*.10;
+                follow.time+=dt;
+                const target=_v.set(side,2.12+Math.sin(follow.time*1.6)*.08,.60)
+                    .applyAxisAngle(_u.set(0,1,0),P.faceYaw).add(P.pos).addScaledVector(P.vel,.22);
+                const solid=this.api.solid;
+                if(solid?.(target.x,target.y,target.z)>0)target.copy(P.pos).add(_u.set(0,1.42,0));
+                const before=_w.copy(glow.position);
+                followStep(glow.position,vel,target,Math.min(dt,.05),P.vel);
+                const {x,y,z}=glow.position;
+                if(solid?.(x,y,z)>0||before.distanceToSquared(glow.position)<4&&this.api.village?.()?.trace(before,glow.position,.02)){
+                    glow.position.copy(before);
+                    vel.multiplyScalar(.3);
+                }
+                glow.scale.setScalar(.31*(1+Math.sin(follow.time*6)*.06));
+            }
+        }
+
+        let nearest=this.followLight?.glow.position,dist=nearest?.distanceToSquared(P.pos)??18**2;
+        const remotes=this.api.remotes?.();
+        const glows=this.remoteFollowGlows;
+        if(glows)for(const [id,glow] of glows){
+            if(remotes?.get(id)?.followLight)continue;
+            glow.removeFromParent();glow.material.dispose();glows.delete(id);
+        }
+        for(const [id,remote] of remotes||[]){
+            if(!remote.followLight)continue;
+            const sprites=this.remoteFollowGlows??=new Map();
+            let glow=sprites.get(id);
+            if(!glow){
+                glow=makeGlow(.31);
+                glow.position.copy(remote.followLight);
+                this.api.scene.add(glow);
+                sprites.set(id,glow);
+            }
+            glow.position.lerp(remote.followLight,1-Math.exp(-dt*14));
+            const distance=glow.position.distanceToSquared(P.pos);
+            if(distance<dist){dist=distance;nearest=glow.position;}
+        }
+        if(nearest){
+            this.followLamp??=new THREE.PointLight(0xffedce,9.5,13,2);
+            if(!this.followLamp.parent)this.api.scene.add(this.followLamp);
+            this.followLamp.position.copy(nearest);
+        }else this.followLamp?.removeFromParent();
     }
 
     _lampStep() {
@@ -600,7 +681,7 @@ export class OpushkaSpells {
             this.waterWalk=null;
             this.releaseLift();
             for(const sh of this.shields)if(sh.by===this._myId())sh.dead=true;
-            this._lightSpell('Nox',o,d);
+            this._wandLampOff();
             return true;
         }
         return false;
@@ -824,8 +905,9 @@ export class OpushkaSpells {
         this._me(dt);
         this.stepLift(dt);
         this._lampStep();
+        this._followStep(dt);
         this.cardilonLook?.update(dt);
-        if(!this.featherfall&&!this.waterWalk)this.mana=Math.min(this.maxMana,this.mana+dt);
+        if(!this.featherfall&&!this.waterWalk&&!this.followLight)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {
             sh.t += dt; this._placeShield(sh); sh.mesh.material.uniforms.uTime.value = this.api.U.uTime.value;
             const fade = Math.min(1, sh.t * 6) * (1 - clamp((sh.t - sh.life + 0.6) / 0.6, 0, 1));
