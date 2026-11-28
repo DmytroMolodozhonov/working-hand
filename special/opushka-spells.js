@@ -29,6 +29,7 @@ import { SPELL_GEN, SPELL_SR } from '../src/audio/SpellMusic.js';
 import { mayCast } from '../src/game/Concentration.js';
 import { OpushkaFireworks } from './opushka-fireworks.js';
 import { OpushkaWhirl } from './opushka-whirl.js';
+import { OpushkaDrawdown } from './opushka-drawdown.js';
 import { WHIRL } from '../src/game/WhirlRules.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
 import { BURN } from '../src/game/Burning.js';
@@ -87,6 +88,7 @@ export const SPELLS = {
     LiquidationMaxima: {ru:'Ликвидация Максима',kind:'liquidation',speed:LIQ.SPEED*.6,range:LIQ.RANGE*.6,color:0x7988c1,core:0xd7dbfa,size:.095,hp:LIQ.DMG,max:true},
     Maxima: {ru:'Максима',kind:'context'},
     Spiralis: {ru:'Спиралис',kind:'context'},
+    Drawdown: {ru:'Drawdown',kind:'utility'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -169,6 +171,7 @@ export class OpushkaSpells {
         const { scene, U } = this.api;
         this.fireworks=new OpushkaFireworks(this);
         this.whirl=new OpushkaWhirl(this,SPELLS);
+        this.drawdown=new OpushkaDrawdown(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -268,7 +271,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Attack'&&this.whirl?.mine)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -362,6 +365,10 @@ export class OpushkaSpells {
             this.api.hud('🎆 Салют ещё идёт — «Стоп», чтобы закончить');
             return;
         }
+        if(this.drawdown?.mine&&(this.supportsDrawdown(name)||!mayCast('Drawdown',name))){
+            this.api.hud('Сначала завершите Drawdown командой «Стоп»');
+            return;
+        }
         if(name==='Maxima'){this.castMaxima();return;}
         if(water){this.castWaterball(name,boost);return;}
         if ((this.me.wandOut || this.api.wandHeld?.() === false) && S.kind !== 'shield' && S.kind!=='fireFlower' && !(this.noHarm&&name==='Fireworks') && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
@@ -429,7 +436,7 @@ export class OpushkaSpells {
             if(success){
                 if(!this.noHarm)this.mana-=cost;
                 if(name!=='Invisibility'&&name!=='Fireworks')this.noteInvisibleAction(this._myId());
-                if(name!=='Featherfall'&&name!=='WaterWalk')this._succeeded(name);
+                if(name!=='Featherfall'&&name!=='WaterWalk'&&!this.supportsDrawdown(name))this._succeeded(name);
                 if(name!=='Fireworks')this.sound(name==='Featherfall'?'gust':name==='WaterWalk'?'splash':'cast',o,.45);
                 this.api.hud('«'+S.ru+'»');
             }
@@ -757,6 +764,11 @@ export class OpushkaSpells {
     }
 
     _utility(name,o,d) {
+        if(this.supportsDrawdown(name)){
+            if(this.drawdown.start(name,o,d))return true;
+            this.api.hud('Направьте палочку на сушу');
+            return false;
+        }
         if(name==='Alohomora'||name==='AlohomoraMaxima'||name==='Lock')return this.openLock(name,o,d,this._myId(),true);
         if(name==='Accio')return this.api.callItem?.(o,d)||false;
         if(name==='Invisibility')return this.startInvisibility(o,d);
@@ -772,6 +784,7 @@ export class OpushkaSpells {
             return this.api.standSpell?.()||false;
         }
         if(name==='Stop'){
+            this.drawdown?.stop();
             this.whirl?.stop();
             if(this.fireworks)this.fireworks.run=null;
             this.stopInvisibility();
@@ -788,6 +801,8 @@ export class OpushkaSpells {
         }
         return false;
     }
+
+    supportsDrawdown(name){return name==='Drawdown'&&!!SPELLS[name];}
 
     castFlourish(o,d) {
         const hit=this._worldHit(o,o.clone().addScaledVector(d,FLOURISH.REACH*.6),0,true);
@@ -1428,6 +1443,7 @@ export class OpushkaSpells {
     update(dt) {
         const { U } = this.api;
         this._me(dt);
+        this.drawdown?.update(dt);
         this.whirl?.update(dt);
         this.fireworks?.update(dt);
         this.stepLift(dt);
@@ -1445,7 +1461,7 @@ export class OpushkaSpells {
         this.cardilonLook?.update(dt);
         const wasInvisible=this.invisible;
         if(wasInvisible)this.stepInvisibility(dt);
-        if(!this.featherfall&&!this.waterWalk&&!this.followLight&&!wasInvisible)this.mana=Math.min(this.maxMana,this.mana+dt);
+        if(!this.featherfall&&!this.waterWalk&&!this.followLight&&!this.drawdown?.mine&&!wasInvisible)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {
             sh.t += dt; this._placeShield(sh); sh.mesh.material.uniforms.uTime.value = this.api.U.uTime.value;
             const fade = Math.min(1, sh.t * 6) * (1 - clamp((sh.t - sh.life + 0.6) / 0.6, 0, 1));

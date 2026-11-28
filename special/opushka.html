@@ -143,6 +143,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { AirDistortion } from '../src/fx/AirDistortion.js';
 import { OpushkaNet } from './opushka-net.js';
 import { OpushkaSpells, HERO } from './opushka-spells.js';
+import { pressSurface } from './opushka-drawdown.js';
 import { PortalLoader } from '../src/ui/PortalLoader.js';
 import { ZnsArms } from './opushka-hands.js';
 import { makeItemModel, describeItem } from '../src/game/ItemTypes.js';
@@ -171,10 +172,10 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
-  sandMessage:receiveSand,sandSync:syncSand,
+  sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,
   remoteFall:(rig,pos,pose,blend)=>applyLimpPose(rig,RP,pos,pose,blend),stand:standLimp,
   animateAvatar: (r, dt, sp, P) => animateAvatar(r, dt, sp, P), get pigs() { return pigs; }, groundH: (x, z) => groundH(x, z),
   setTod: (k) => setTod(k), tod: () => todKey, hud: (t) => { if (t) gameNotify(t, 7000); } });
@@ -198,6 +199,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:max=>inventory?.liquidateHeld(max),wandOwned:()=>!!inventory?.wandItem,liquidateGround,
+  pressTerrain,applySubsidence,
   stripMe:()=>inventory?.stripArmor(),
   suitUp:()=>inventory?.suitUp(),
   up:()=>{if(player.locked||!player.grounded&&!player.swimming)return false;player.grounded=false;player.vy=Math.max(player.vy,player.swimming?5.2:4.4);return true;},
@@ -288,6 +290,7 @@ const VILLAGE_ORIGIN=[MEADOW[0]+25,MEADOW[1]+4];
 let WORLD_SEED=CREATIVE?Number(params.get('seed'))||OPUSHKA_SEED:OPUSHKA_SEED;
 let saveRecord=null, savedState=null, saveActive=null, saveTimer=null;
 const terrainEdits=new Map();
+const drawdownNodes=new Map(),drawdownTrees=new Map(),drawdownRocks=new Map();
 const inVillage=(x,z)=>worldSites.some(site=>Math.abs(x-site.x)<134&&Math.abs(z-site.z)<111&&villageClearing(x-site.x,z-site.z,site.kind));
 function townPath(x,z){
   return worldSites.some(site=>site.kind==='castle'&&townPathAt(x-site.x,z-site.z));
@@ -1221,7 +1224,7 @@ function buildFlowers(atlas){
 }
 
 /* ---------- trees ---------- */
-const treeVar=[];let impMesh,impMat,fernMesh,rockMeshes=[];
+const treeVar=[],rockInstances=[];let impMesh,impMat,fernMesh,rockMeshes=[];
 function treeMaterials(barkSet,leafTex,isBirch){
   const bark=patch(new THREE.MeshStandardMaterial({map:barkSet.map,normalMap:barkSet.normal,normalScale:new THREE.Vector2(1.2,1.2),roughness:0.92,vertexColors:true}),{key:'bark'+(isBirch?'b':''),
     vpars:`varying vec3 vWP;varying float vTD;`,
@@ -1359,7 +1362,7 @@ function buildRocks(){
       OCC_LIGHT('(1.-sampleHM(vWP.xz).g*0.6)')]});
   const per=[[],[],[],[],[]];for(let i=0;i<RN;i++)per[RV[i]].push(i);
   per.forEach((list,v)=>{const g=genRock(200+v);const im=new THREE.InstancedMesh(g,mat,Math.max(1,list.length));const M=new THREE.Matrix4(),Qt=new THREE.Quaternion(),S=new V3();
-    list.forEach((i,k)=>{Qt.setFromEuler(new THREE.Euler((Math.random()-0.5)*0.3,RR[i],(Math.random()-0.5)*0.3));S.setScalar(RS[i]);M.compose(new V3(RX[i],RY[i],RZ[i]),Qt,S);im.setMatrixAt(k,M);});
+    list.forEach((i,k)=>{Qt.setFromEuler(new THREE.Euler((Math.random()-0.5)*0.3,RR[i],(Math.random()-0.5)*0.3));S.setScalar(RS[i]);M.compose(new V3(RX[i],RY[i],RZ[i]),Qt,S);im.setMatrixAt(k,M);rockInstances[i]={mesh:im,slot:k};});
     im.count=list.length;im.castShadow=true;im.receiveShadow=true;im.computeBoundingSphere();scene.add(im);rockMeshes.push(im);});
 }
 
@@ -2645,21 +2648,7 @@ function dentGround(x,z,r,d,y=Infinity, rim=true){
     HGT[index]+=change;
     if(change&&CREATIVE)terrainEdits.set(index,HGT[index]);
   }
-  // the mesh: its vertices on the 2 m grid of ±640 (row iy — z, column ix — x)
-  const g=terrainMesh.geometry,P=g.attributes.position,Nm=g.attributes.normal,NN=640,W=NN+1;
-  const hAt=(i,j)=>HGT[j*HM_N+i],off=(HM_HALF-640)/HM_STEP;
-  let lo=1e9,hi=-1;
-  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const ix=i-off,iy=j-off;if(ix<0||iy<0||ix>NN||iy>NN)continue;const v=iy*W+ix;
-    P.setY(v,hAt(i,j));const nx=-(hAt(i+1,j)-hAt(i-1,j))/(2*HM_STEP),nz=-(hAt(i,j+1)-hAt(i,j-1))/(2*HM_STEP),l=Math.hypot(nx,1,nz);Nm.setXYZ(v,nx/l,1/l,nz/l);lo=Math.min(lo,iy);hi=Math.max(hi,iy);}
-  if(hi>=lo){P.addUpdateRange(lo*W*3,(hi-lo+1)*W*3);Nm.addUpdateRange(lo*W*3,(hi-lo+1)*W*3);P.needsUpdate=true;Nm.needsUpdate=true;}
-  for(const tile of caves.tiles.values()){
-    if(!tile.mesh||tile.x>x+R||tile.x+CAVE_TILE<x-R||tile.z>z+R||tile.z+CAVE_TILE<z-R)continue;
-    tile.mesh.geometry.dispose();
-    tile.mesh.geometry=caveGeometry(caves,tile);
-  }
-  // the texture: the height channel of the changed nodes, only that patch
-  const half=hmSrc.image.data;for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++)half[(j*HM_N+i)*4]=THREE.DataUtils.toHalfFloat(HGT[j*HM_N+i]);
-  renderer.copyTextureToTexture(hmSrc,U.uHM.value,new THREE.Box2(new THREE.Vector2(i0,j0),new THREE.Vector2(i1+1,j1+1)),new THREE.Vector2(i0,j0));
+  refreshGroundPatch(i0,i1,j0,j1);
   for(const i of nearList){
     if(Math.hypot(TX[i]-x,TZ[i]-z)>R||FELL[i])continue;
     if(!treeSupported(i))fellTree(i,x,z,0.55);
@@ -2669,6 +2658,97 @@ function dentGround(x,z,r,d,y=Infinity, rim=true){
     if(f.stump&&!treeSupported(f.i)){f.stump=false;setStump(f);}
     f.done=false;
   }
+}
+
+function refreshGroundPatch(i0,i1,j0,j1){
+  // the mesh: its vertices on the 2 m grid of ±640 (row iy — z, column ix — x)
+  const g=terrainMesh.geometry,P=g.attributes.position,Nm=g.attributes.normal,NN=640,W=NN+1;
+  const hAt=(i,j)=>HGT[j*HM_N+i],off=(HM_HALF-640)/HM_STEP;
+  let lo=1e9,hi=-1;
+  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const ix=i-off,iy=j-off;if(ix<0||iy<0||ix>NN||iy>NN)continue;const v=iy*W+ix;
+    P.setY(v,hAt(i,j));const nx=-(hAt(i+1,j)-hAt(i-1,j))/(2*HM_STEP),nz=-(hAt(i,j+1)-hAt(i,j-1))/(2*HM_STEP),l=Math.hypot(nx,1,nz);Nm.setXYZ(v,nx/l,1/l,nz/l);lo=Math.min(lo,iy);hi=Math.max(hi,iy);}
+  if(hi>=lo){P.addUpdateRange(lo*W*3,(hi-lo+1)*W*3);Nm.addUpdateRange(lo*W*3,(hi-lo+1)*W*3);P.needsUpdate=true;Nm.needsUpdate=true;}
+  const x0=i0*HM_STEP-HM_HALF,x1=i1*HM_STEP-HM_HALF,z0=j0*HM_STEP-HM_HALF,z1=j1*HM_STEP-HM_HALF;
+  for(const tile of caves.tiles.values()){
+    if(!tile.mesh||tile.x>x1||tile.x+CAVE_TILE<x0||tile.z>z1||tile.z+CAVE_TILE<z0)continue;
+    tile.mesh.geometry.dispose();
+    tile.mesh.geometry=caveGeometry(caves,tile);
+  }
+  // the texture: the height channel of the changed nodes, only that patch
+  const half=hmSrc.image.data;for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++)half[(j*HM_N+i)*4]=THREE.DataUtils.toHalfFloat(HGT[j*HM_N+i]);
+  renderer.copyTextureToTexture(hmSrc,U.uHM.value,new THREE.Box2(new THREE.Vector2(i0,j0),new THREE.Vector2(i1+1,j1+1)),new THREE.Vector2(i0,j0));
+}
+
+function pressTerrain(name,point,pressure,radius,by){
+  const edits=pressSurface(name,point,pressure,{step:HM_STEP,half:HM_HALF,size:HM_N},
+    (x,z)=>Math.abs(x)<620&&Math.abs(z)<620&&!waterAt(x,z));
+  const heights=edits.map(([key,drop])=>[key,Math.fround(HGT[key]-drop)]);
+  applySubsidence(heights,point,radius,by);
+  return heights;
+}
+
+function applySubsidence(edits,point,radius,by){
+  if(!terrainMesh||!Array.isArray(edits)||edits.length>256)return;
+  const changes=edits.filter(e=>Array.isArray(e)&&Number.isSafeInteger(e[0])&&e[0]>=HM_N+1&&e[0]<HGT.length-HM_N-1
+    &&Number.isFinite(e[1])&&e[1]<HGT[e[0]]&&e[1]>-1000);
+  if(!changes.length)return;
+  let i0=HM_N-1,i1=0,j0=HM_N-1,j1=0;
+  for(const [key] of changes){
+    const i=key%HM_N,j=Math.floor(key/HM_N);
+    i0=Math.min(i0,i);i1=Math.max(i1,i);j0=Math.min(j0,j);j1=Math.max(j1,j);
+  }
+  i0=Math.max(1,i0-1);i1=Math.min(HM_N-2,i1+1);j0=Math.max(1,j0-1);j1=Math.min(HM_N-2,j1+1);
+  const box=[i0*HM_STEP-HM_HALF,i1*HM_STEP-HM_HALF,j0*HM_STEP-HM_HALF,j1*HM_STEP-HM_HALF];
+  const moved=[];
+  const track=(x,z,shift)=>{
+    if(x>=box[0]&&x<=box[1]&&z>=box[2]&&z<=box[3])moved.push({x,z,y:groundH(x,z),shift});
+  };
+  for(let i=0;i<TN;i++){
+    track(TX[i],TZ[i],drop=>{TY[i]-=drop;drawdownTrees.set(i,TY[i]);});
+  }
+  for(let i=0;i<RN;i++)track(RX[i],RZ[i],drop=>{
+    RY[i]-=drop;drawdownRocks.set(i,RY[i]);
+    const {mesh,slot}=rockInstances[i];
+    const matrix=new THREE.Matrix4();
+    mesh.getMatrixAt(slot,matrix);matrix.elements[13]-=drop;mesh.setMatrixAt(slot,matrix);mesh.instanceMatrix.needsUpdate=true;
+  });
+  const grounded=pos=>{
+    if(Math.abs(pos.y-groundH(pos.x,pos.z))<1.2)track(pos.x,pos.z,drop=>pos.y-=drop);
+  };
+  if(player.grounded)grounded(player.pos);
+  for(const pig of pigs)if(pig.state==='ground')grounded(pig.pos);
+  for(const npc of village?.people||[])if(npc.grounded)grounded(npc.pos);
+  for(const town of village?.active||[])town.trackSubsidence(track,box,by);
+  inventory?.trackSubsidence(track);
+  if(point)spells.flourish?.terrainChanged(point.x,point.z,radius||4,groundH(point.x,point.z));
+  for(const [key,height] of changes){
+    HGT[key]=height;
+    drawdownNodes.set(key,HGT[key]);
+    if(CREATIVE)terrainEdits.set(key,HGT[key]);
+  }
+  for(const {x,z,y,shift} of moved){
+    const drop=y-groundH(x,z);
+    if(drop>.0001)shift(drop);
+  }
+  for(const town of village?.active||[])town.finishSubsidence();
+  for(const f of fallen)if(f.x>=box[0]&&f.x<=box[1]&&f.z>=box[2]&&f.z<=box[3]){
+    if(f.stump)setStump(f);
+    f.done=false;
+  }
+  _rocks.length=0;_trF=-1;
+  refreshGroundPatch(i0,i1,j0,j1);
+  lastLod.set(1e9,0,1e9);
+  return true;
+}
+
+function syncDrawdown(id){
+  const bins=new Map();
+  for(const edit of drawdownNodes){
+    const key=edit[0],tile=Math.floor((key%HM_N)/16)+4096*Math.floor(Math.floor(key/HM_N)/16);
+    if(!bins.has(tile))bins.set(tile,[]);
+    bins.get(tile).push(edit);
+  }
+  for(const edits of bins.values())mpNet.net.sendTo(id,{t:'opdrawdown-snapshot',from:'H',edits});
 }
 /* ---------- felled trees (the spells: a blast breaks a trunk at the ground and throws the tree down — opushka-spells.js) ---------- */
 // (the author 23.11: «про деревья мне тоже нравится твоя идея»): the tree is no longer drawn among the others (FELL), a stump with a splintered
@@ -3066,6 +3146,7 @@ function sceneSnapshot(){
       firstSpells:[...spells.successes]},
     tod:todKey,quality:qKey,gear:inventory.snapshot(),learned:[...learnedScrolls], terrain:[...terrainEdits],
     sand:Array.from(harvestedSand,k=>[k,SAND[k]]),fell:FELL.subarray(0,TN).reduce((out,value,i)=>{if(value)out.push(i);return out;},[]),
+    drawdown:{trees:[...drawdownTrees],rocks:[...drawdownRocks]},
     cave:{opened:[...caveLoot.opened.values()],taken:[...caveLoot.taken]},
     flourish:spells.flourish?.snapshot(),
     towns:{...savedState?.towns,...Object.fromEntries(village.active.map(town=>[town.id,town.snapshot()]))},
@@ -3101,6 +3182,12 @@ function restoreWorldSurface(){
     SAND[k]=count;harvestedSand.add(k);
   }
   for(const k of savedState?.fell||[])if(Number.isInteger(k)&&k>=0&&k<TN)FELL[k]=1;
+  for(const [i,y] of savedState?.drawdown?.trees||[])if(Number.isInteger(i)&&i>=0&&i<TN&&Number.isFinite(y)){
+    TY[i]=y;drawdownTrees.set(i,y);
+  }
+  for(const [i,y] of savedState?.drawdown?.rocks||[])if(Number.isInteger(i)&&i>=0&&i<RN&&Number.isFinite(y)){
+    RY[i]=y;drawdownRocks.set(i,y);
+  }
 }
 function buildInteriorMask(){
   const size=HM_N*2-1,mask=new Uint8Array(size*size);

@@ -64,6 +64,7 @@ export class OpushkaNet {
             net.sendTo(id, { t: 'tod', k: this.api.tod() });
             this.api.loot?.()?.sync(id);
             this.api.sandSync?.(id);
+            this.api.drawdownSync?.(id);
         });
         net.on('disconnected', ({ reason }) => { this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
@@ -198,6 +199,9 @@ export class OpushkaNet {
             return;
         }
         if (m.t === 'cast' && m.from !== net.localId) { this.spells?.netCast(m); return; }
+        if(net.isHost&&m.t==='opdrawdown-request'&&m.from){this.spells?.drawdown?.requested(m,m.from);return;}
+        if(net.isClient&&m.from==='H'&&m.t==='opdrawdown'){this.spells?.drawdown?.receive(m);return;}
+        if(net.isClient&&m.from==='H'&&m.t==='opdrawdown-snapshot'){this.spells?.api.applySubsidence(m.edits);return;}
         if(m.t==='opfireworks'&&m.from&&m.from!==net.localId){
             const position=this.remotes.get(m.from)?.P.pos;
             if(position&&Array.isArray(m.o)&&m.o.length===3&&m.o.every(Number.isFinite)&&

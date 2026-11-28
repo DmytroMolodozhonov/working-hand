@@ -974,6 +974,7 @@ export class OpushkaVillage {
     snapshot(){
         return {
             parts:this.parts.filter(p=>p.broken||p.hp!==p.fullHp).map(p=>[p.key,p.broken?0:p.hp]),
+            subsidence:this.parts.filter(p=>p.subsidence&&!p.broken).map(p=>[p.key,p.subsidence]),
             doors:this.doors.filter(d=>d.goal||d.locked||d.reinforced&&!d.strongLocked).map(d=>[d.part.key,d.goal,!!d.locked,d.strongLocked]),
             lostWands:[...(this.lostWands||[])],
             sales:this.stalls.flatMap(s=>s.goods?.filter(o=>o.sold).map(o=>o.uid)||[]),
@@ -984,6 +985,7 @@ export class OpushkaVillage {
         if(!state)return;
         this.lostWands=new Map(state.lostWands||[]);
         const parts=new Map(state.parts||[]),doors=new Map((state.doors||[]).map(([key,angle,locked,strongLocked])=>[key,{angle,locked,strongLocked}]));
+        const subsidence=new Map(state.subsidence||[]);
         for(const [key,panel] of this.wallPanels){
             const oldHp=parts.get(key);
             if(oldHp==null)continue;
@@ -993,6 +995,8 @@ export class OpushkaVillage {
             }
         }
         for(const part of this.parts){
+            const drop=subsidence.get(part.key);
+            if(Number.isFinite(drop)&&drop>0)this.sinkPart(part,drop);
             if(!parts.has(part.key))continue;
             part.hp=parts.get(part.key);
             if(part.hp>0)continue;
@@ -1026,6 +1030,39 @@ export class OpushkaVillage {
         }
         for(const batch of this.dirtyBatches)this.rebuildBatch(batch);
         this.dirtyBatches.clear();
+    }
+
+    sinkPart(part,drop){
+        part.subsidence=(part.subsidence||0)+drop;
+        part.mesh.position.y-=drop;
+        part.mesh.updateMatrixWorld(true);
+        part.bounds.min.y-=drop;
+        part.bounds.max.y-=drop;
+        if(part.batch){
+            part.batchGeometry.translate(0,-drop,0);
+            this.dirtyBatches.add(part.batch);
+        }
+    }
+
+    trackSubsidence(track,[x0,x1,z0,z1],caster){
+        for(const part of this.candidates(x0,x1,z0,z1)){
+            if(part.broken)continue;
+            const center=part.bounds.getCenter(new V3());
+            track(center.x,center.z,drop=>{
+                this.sinkPart(part,drop);
+                if(caster&&!this.subsidenceWitness)this.subsidenceWitness={center,part,caster};
+            });
+        }
+    }
+
+    finishSubsidence(){
+        for(const batch of this.dirtyBatches)this.rebuildBatch(batch);
+        this.dirtyBatches.clear();
+        if(this.subsidenceWitness){
+            const {center,part,caster}=this.subsidenceWitness;
+            this.subsidenceWitness=null;
+            this.witnessDamage(center,part,caster);
+        }
     }
 
     pay(item,p) {

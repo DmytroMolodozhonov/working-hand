@@ -452,6 +452,17 @@ export class OpushkaInventory extends Inventory {
         }
     }
 
+    trackSubsidence(track) {
+        for(const entry of this.loose){
+            if(entry.onTake||entry.body&&!entry.body.sleeping)continue;
+            const {x,z}=entry.model.position;
+            track(x,z,()=>{
+                entry.body ||= new RigidProp(entry.model);
+                entry.body.wake();
+            });
+        }
+    }
+
     stripArmor() {
         const removed=[];
         for(const [slot,item] of Object.entries(this.equipped)){

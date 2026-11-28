@@ -4,6 +4,7 @@ import { CylinderGeometry, Scene, Vector3 } from 'three';
 import { OpushkaSpells, SPELLS } from '../../special/opushka-spells.js';
 import { OpushkaInventory } from '../../special/opushka-inventory.js';
 import { OpushkaWhirl } from '../../special/opushka-whirl.js';
+import { pressSurface } from '../../special/opushka-drawdown.js';
 
 const landscape = {
     groundH: () => -5,
@@ -11,6 +12,19 @@ const landscape = {
     trees: () => [],
     rocks: () => [],
 };
+
+test('Drawdown caps cumulative depth at six and preserves protected grid nodes',()=>{
+    const point=new Vector3(),grid={step:2,half:10,size:11},pressure=new Map(),total=new Map();
+    for(let pulse=0;pulse<12;pulse++){
+        for(const [key,depth] of pressSurface('Drawdown',point,pressure,grid,(x,z)=>x>=0&&z>=0))
+            total.set(key,(total.get(key)||0)+depth);
+    }
+    assert.equal(total.get(60),6);
+    assert.equal(total.has(59),false);
+    assert.equal(total.has(61),true);
+    assert.equal(total.has(62),false);
+    assert.ok([...total.values()].every(depth=>depth<=6));
+});
 
 test('Liquidation checks the first held item, including the active wand', () => {
     const inventory=Object.create(OpushkaInventory.prototype);
