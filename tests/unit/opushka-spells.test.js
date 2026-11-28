@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { CylinderGeometry, Scene, Vector3 } from 'three';
 import { OpushkaSpells, SPELLS } from '../../special/opushka-spells.js';
 import { OpushkaInventory } from '../../special/opushka-inventory.js';
+import { OpushkaWhirl } from '../../special/opushka-whirl.js';
 
 const landscape = {
     groundH: () => -5,
@@ -91,6 +92,25 @@ test('duel Maxima charges the caster and the host counts each participant indepe
     assert.equal(spells.duelMaxima('duel','guest'),true);
     assert.equal(duel.boostB,2);
     assert.deepEqual(messages.map(({mode,by})=>[mode,by]),[['maxima','H'],['maxima','guest'],['maxima','guest']]);
+});
+
+test('a guest gets the Spiralis cost back only once if the duel ended before the request arrived', () => {
+    const messages=[];
+    const net={isClient:true,localId:'guest',send:message=>messages.push(message)};
+    const spells=new OpushkaSpells({net:()=>net,hud() {}});
+    spells.mana=spells.maxMana=300;
+    spells.clashes.set('duel',{a:{by:'guest',spell:'Jolt'},b:{by:'H',spell:'Stupefy'}});
+    const whirl=new OpushkaWhirl(spells,SPELLS);
+    whirl.cast();
+    whirl.cast();
+    assert.equal(spells.mana,50);
+    assert.deepEqual(messages,[{t:'opwhirl-ask',id:'duel'}]);
+    whirl.receive({mode:'refused',id:'different-duel'});
+    assert.equal(spells.mana,50);
+    whirl.receive({mode:'refused',id:'duel'});
+    spells.mana-=20;
+    whirl.receive({mode:'refused',id:'duel'});
+    assert.equal(spells.mana,280);
 });
 
 test('Accentric applies half-second damage ticks, caps damage and clears the visual haze', () => {

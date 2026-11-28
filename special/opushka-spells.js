@@ -28,6 +28,8 @@ import { VoiceService } from '../src/input/VoiceService.js';
 import { SPELL_GEN, SPELL_SR } from '../src/audio/SpellMusic.js';
 import { mayCast } from '../src/game/Concentration.js';
 import { OpushkaFireworks } from './opushka-fireworks.js';
+import { OpushkaWhirl } from './opushka-whirl.js';
+import { WHIRL } from '../src/game/WhirlRules.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
 import { BURN } from '../src/game/Burning.js';
 import { FIREFIGHT, inCone } from '../src/game/Firefighting.js';
@@ -84,6 +86,7 @@ export const SPELLS = {
     Liquidation: {ru:'Ликвидация',kind:'liquidation',speed:LIQ.SPEED*.6,range:LIQ.RANGE*.6,color:0x9f8caa,core:0xd4c7db,size:.075,hp:LIQ.DMG},
     LiquidationMaxima: {ru:'Ликвидация Максима',kind:'liquidation',speed:LIQ.SPEED*.6,range:LIQ.RANGE*.6,color:0x7988c1,core:0xd7dbfa,size:.095,hp:LIQ.DMG,max:true},
     Maxima: {ru:'Максима',kind:'context'},
+    Spiralis: {ru:'Спиралис',kind:'context'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -165,6 +168,7 @@ export class OpushkaSpells {
     init() {
         const { scene, U } = this.api;
         this.fireworks=new OpushkaFireworks(this);
+        this.whirl=new OpushkaWhirl(this,SPELLS);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -262,9 +266,9 @@ export class OpushkaSpells {
                 far: meta.refChecked ? Math.min(meta.far || 0, TRUSTED_FAR) : meta.far, running, lips: undefined, snr: meta.snr, combat: false, handAimed: true, known: true, holding: false, hope: false }) : null);
         if (why) { spellLog(`«${command}» отсеяно: ${why}`); return; }
         if (spoken in ALIAS) spoken = ALIAS[spoken];
-        if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
+        if (!SPELLS[spoken]&&!(spoken==='Attack'&&this.whirl?.mine)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&(spoken==='Alohomora'||spoken==='Fire'))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -347,6 +351,7 @@ export class OpushkaSpells {
 
     /** I cast (voice or key). */
     cast(name,boost=false) {
+        if(name==='Attack'&&this.whirl?.mine){this.whirl.attack();return;}
         const S = SPELLS[name];
         const water=S?.kind==='waterball'||this.waterball?.state&&(name==='Maxima'||name==='Ice');
         if ((!S&&!water) || S?.kind==='hit' || this.me.dead || this.me.stun > 0 && name!=='Stand' || this.me.frozen > 0&&name!=='FireMaxima') {
@@ -361,6 +366,7 @@ export class OpushkaSpells {
         if(water){this.castWaterball(name,boost);return;}
         if ((this.me.wandOut || this.api.wandHeld?.() === false) && S.kind !== 'shield' && S.kind!=='fireFlower' && !(this.noHarm&&name==='Fireworks') && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
         if (this.api.knows?.(name) === false) { this.api.hud('Сначала изучите это заклинание со свитка'); return; }
+        if(name==='Spiralis'){this.whirl.cast();return;}
         const canonical = name === 'SapiraDuel' ? 'Sapira' : name === 'LevitateDuel' ? 'Levitation' : name;
         const cost = SPELL_COST[canonical] ?? 0;
         if (!this.noHarm && this.mana < cost) { this.api.hud('Не хватает маны'); return; }
@@ -766,6 +772,7 @@ export class OpushkaSpells {
             return this.api.standSpell?.()||false;
         }
         if(name==='Stop'){
+            this.whirl?.stop();
             if(this.fireworks)this.fireworks.run=null;
             this.stopInvisibility();
             this.featherfall=false;
@@ -1144,7 +1151,7 @@ export class OpushkaSpells {
         this._spawn(m.n,o,d,m.from,m.id,false,Number.isFinite(m.reach)?clamp(m.reach,0,DUEL_RANGE.MAX*.52):undefined);
     }
 
-    _spawn(name,o,d,by,castId,mine,reach) {
+    _spawn(name,o,d,by,castId,mine,reach,extra) {
         const S = SPELLS[name];
         if (S.kind === 'shield') { this._shield(name, o, d, by); if(mine)this._succeeded(name);return; }
         if (S.kind === 'fire') { if(mine&&this.api.ignite?.())this._succeeded(name);return; }
@@ -1184,6 +1191,7 @@ export class OpushkaSpells {
         this.api.scene.add(core);
         const b = { name, S, by, reach:S.range??(S.slow?(reach??DUEL_RANGE.EMPTY*.52):null), id: castId, mine, p: o.clone(), v: d.clone().multiplyScalar(S.speed), age: 0, core, halo, hand: o.clone(), dir: d.clone(), done: false, spin: Math.random() * 6 };
         if (S.kind === 'bolt') b.streak = this._makeBeam(S.color, S.core);
+        if(extra){b.extra=extra;b.extraStreak=this._makeBeam(SPELLS[extra].color,SPELLS[extra].core);}
         this.bolts.push(b);
         this._castFx(b);
         this.sound(name === 'BombardoMaxima' ? 'castMax' : S.incendiary?'fireball':S.slow?'dust':S.kind === 'orb' ? 'cast' : name === 'AvadaKedavra' ? 'avada' : name.startsWith('Ice') ? 'ice' : name.startsWith('Jolt') ? 'jolt' : 'bolt', o, S.kind === 'orb' ? 1 : 0.8, S.color);
@@ -1420,6 +1428,7 @@ export class OpushkaSpells {
     update(dt) {
         const { U } = this.api;
         this._me(dt);
+        this.whirl?.update(dt);
         this.fireworks?.update(dt);
         this.stepLift(dt);
         this._lampStep();
@@ -1446,7 +1455,12 @@ export class OpushkaSpells {
         this.shields = this.shields.filter((sh) => { if (sh.dead) { sh.mesh.removeFromParent(); sh.mesh.material.dispose(); } return !sh.dead; });
         for (const b of this.bolts) if (!b.done) this._fly(b, dt);
         this._stepClashes(dt);
-        this.bolts = this.bolts.filter((b) => { if (b.done) { b.core.removeFromParent(); b.core.material.dispose(); b.halo.material.dispose(); if (b.streak) { b.streak.removeFromParent(); b.streak.material.dispose(); } } return !b.done; });
+        this.bolts = this.bolts.filter(b => {
+            if(!b.done)return true;
+            b.core.removeFromParent();b.core.material.dispose();b.halo.material.dispose();
+            for(const beam of [b.streak,b.extraStreak])if(beam){beam.removeFromParent();beam.material.dispose();}
+            return false;
+        });
         this.glow.update(dt); this.smoke.update(dt); this.clods.update(dt);
         for (const ring of this.foam) {
             if (!ring.visible) continue;
@@ -1511,6 +1525,10 @@ export class OpushkaSpells {
         if (b.streak) {
             const tail = b.p.clone().addScaledVector(b.dir, -Math.min(2.8, b.age * S.speed));
             this._setBeam(b.streak, tail, b.p, S.size * 0.42);
+            if(b.extraStreak){
+                const offset=new V3().crossVectors(b.dir,new V3(0,1,0)).multiplyScalar(.035);
+                this._setBeam(b.extraStreak,tail.add(offset),b.p,S.size*.36);
+            }
         }
         b.spin += dt * 9; b.core.rotation.set(b.spin, b.spin * 0.7, 0);
         b.halo.material.opacity = 0.75 + 0.25 * Math.sin(b.age * 40 + b.spin);
@@ -1578,7 +1596,7 @@ export class OpushkaSpells {
 
     _tryClash(shot, previous, tip) {
         const net = this.api.net();
-        if (!net?.isHost) return false;
+        if (net && !net.isHost) return false;
         const body = this._bodyOf(shot.by);
         if (!body) return false;
         for (const other of this.bolts) {
@@ -1594,13 +1612,23 @@ export class OpushkaSpells {
             if (meet.dist > CLASH.MEET * 0.58) continue;
             const point = previous.clone().lerp(tip, meet.s).lerp((other.previous || other.p).clone().lerp(other.p, meet.k), 0.5);
             const message = { t: 'opclash', mode: 'start', id: shot.id + '/' + other.id,
-                a: { by: shot.by, spell: shot.name, bolt: shot.id, dir: shot.dir.toArray() },
-                b: { by: other.by, spell: other.name, bolt: other.id, dir: other.dir.toArray() }, at: point.toArray() };
+                a: { by: shot.by, spell: shot.name, extra:shot.extra, bolt: shot.id, dir: shot.dir.toArray() },
+                b: { by: other.by, spell: other.name, extra:other.extra, bolt: other.id, dir: other.dir.toArray() }, at: point.toArray() };
             this.netClash(message);
-            net.send(message);
+            net?.send(message);
             return true;
         }
         return false;
+    }
+
+    whirlIncoming(by) {
+        const chest=this.api.player().pos.clone().add(new V3(0,1.22,0));
+        return this.bolts.some(b=>{
+            if(b.done||b.by!==by||b.S.kind!=='bolt')return false;
+            _w.copy(chest).sub(b.p);
+            const distance=_w.dot(b.dir);
+            return distance>=0&&_w.lengthSq()-distance**2<=(HERO.BODY_R+b.S.size+.15)**2;
+        });
     }
 
     castMaxima() {
@@ -1611,19 +1639,18 @@ export class OpushkaSpells {
         if(this.waterball?.state){this.castWaterball('Maxima',false);return;}
         if(!duel){this.api.hud('«Максима» усиливает действующее заклинание');return;}
         const [id]=duel,net=this.api.net();
-        if(!net)return;
         const now=performance.now();
         if(now-(this.maximaAt??-Infinity)<DUEL.MAXIMA_EVERY*1000){this.api.hud(`⚡ «Максима» — не чаще раза в ${DUEL.MAXIMA_EVERY} секунды`);return;}
         if(!this.noHarm&&this.mana<DUEL.MAXIMA_COST){this.api.hud('Не хватает маны');return;}
-        if(net.isHost&&!this.duelMaxima(id,by))return;
+        if(!net?.isClient&&!this.duelMaxima(id,by))return;
         this.maximaAt=now;
         if(!this.noHarm)this.mana-=DUEL.MAXIMA_COST;
-        if(net.isClient)net.send({t:'opclash-maxima',id});
+        if(net?.isClient)net.send({t:'opclash-maxima',id});
     }
 
     duelMaxima(id,by) {
         const net=this.api.net(),c=this.clashes.get(id);
-        if(!net?.isHost||!c)return false;
+        if(net?.isClient||!c)return false;
         const side=c.a.by===by?'A':c.b.by===by?'B':null;
         if(!side||c.time-(c['maxAt'+side]??-Infinity)<DUEL.MAXIMA_EVERY-.25)return false;
         c['maxAt'+side]=c.time;
@@ -1631,7 +1658,7 @@ export class OpushkaSpells {
         c[key]=(c[key]||0)+1;
         const message={t:'opclash',mode:'maxima',id,by};
         this.netClash(message);
-        net.send(message);
+        net?.send(message);
         return true;
     }
 
@@ -1654,9 +1681,16 @@ export class OpushkaSpells {
             if(message.by===me)this.api.hud('⚡ Максима! Ваш напор сильнее');
             else if(me===clash.a.by||me===clash.b.by)this.api.hud('⚡ Соперник усилил луч');
         } else if (message.mode === 'end' && clash) {
-            if (message.loser === this._myId()) {
+            if (message.loser) {
                 const winner = clash.a.by === message.loser ? clash.b : clash.a;
-                this.hurtMe(winner.spell, new V3(...winner.dir), winner.by);
+                const dir=new V3(...winner.dir);
+                if(message.loser===this._myId()){
+                    for(const name of [winner.spell,winner.extra])if(name)this.hurtMe(name,dir,winner.by,null,true);
+                }else if(!this.api.net()?.isClient){
+                    const npc=this.api.village?.()?.people.find(p=>p.id===message.loser&&!p.dead);
+                    if(npc)this._onBody({name:winner.spell,S:SPELLS[winner.spell],extra:winner.extra,by:winner.by,dir,
+                        mine:winner.by===this._myId(),hand:clash.point,age:clash.time},clash.point,{kind:'resident',npc});
+                }
             }
             for (const m of [clash.ma, clash.mb]) { m.parent?.remove(m); m.material.dispose(); }
             this.clashes.delete(message.id);
@@ -1666,9 +1700,11 @@ export class OpushkaSpells {
     _beamHand(side) {
         const mine = side.by === this._myId();
         const remote = mine ? null : this.api.remotes().get(side.by);
-        const body = this._bodyOf(side.by), rig = mine ? this.api.rig() : remote?.rig;
+        const resident=mine||remote?null:this.api.village?.()?.people.find(p=>p.id===side.by&&!p.dead);
+        const body = this._bodyOf(side.by), rig = mine ? this.api.rig() : remote?.rig||resident?.rig;
         if (!body || (mine ? this.me.dead || this.api.wandHeld?.() === false : remote?.dead || (remote?.st & 20))) return null;
         const wand = rig?.fingers?.[rig?.activeHand]?.wand;
+        if(resident&&(!wand?.visible||resident.down>0))return null;
         const pointed = mine ? this.api.armsLive() : !!remote?.arms?.dirs?.[rig?.activeHand]?.ok;
         if (wand && pointed) {
             wand.updateWorldMatrix(true, false);
@@ -1684,7 +1720,7 @@ export class OpushkaSpells {
         for (const [id, c] of this.clashes) {
             c.time += dt;
             const a = this._beamHand(c.a), b = this._beamHand(c.b);
-            if (net?.isHost) {
+            if (!net || net.isHost) {
                 let loser = null;
                 if (!a || !b) loser = a ? c.b.by : b ? c.a.by : null;
                 if (a && b) {
@@ -1696,22 +1732,24 @@ export class OpushkaSpells {
                     c.lostB = dotB < minimum ? c.lostB + dt : 0;
                     if ((c.lostA > 0.45) !== (c.lostB > 0.45)) loser = c.lostA > 0.45 ? c.a.by : c.b.by;
                     const boost=maximaPush(dotA>=minimum?c.boostA:0,dotB>=minimum?c.boostB:0);
-                    c.p = clamp(c.p + (clashPush(2.4 * (dotA*clashPower(c.a.spell) - dotB*clashPower(c.b.spell)))+boost) * dt, 0, 1);
+                    const powerA=clashPower(c.a.spell)*(c.a.extra?WHIRL.DOUBLE_K:1);
+                    const powerB=clashPower(c.b.spell)*(c.b.extra?WHIRL.DOUBLE_K:1);
+                    c.p = clamp(c.p + (clashPush(2.4 * (dotA*powerA - dotB*powerB))+boost) * dt, 0, 1);
                     if (c.p <= 0.035 || c.p >= 0.965) loser = c.p < 0.5 ? c.a.by : c.b.by;
                     c.aim.copy(a.point).lerp(b.point, c.p);
                     if (distance > 35 || this._worldHit(a.point, c.aim, 0) || this._worldHit(b.point, c.aim, 0)) c.time = 17;
                 }
                 if (loser || !a || !b || c.time > 16) {
                     const m = { t: 'opclash', mode: 'end', id, loser };
-                    net.send(m);
+                    net?.send(m);
                     this.netClash(m);
                     continue;
                 }
-                if ((c.send += dt) >= 0.09) {
+                if (net && (c.send += dt) >= 0.09) {
                     c.send = 0;
                     net.send({ t: 'opclash', mode: 'step', id, at: c.aim.toArray().map(r3) });
                 }
-            } else if (!net || c.time > 18) {
+            } else if (c.time > 18) {
                 this.netClash({ mode: 'end', id });
                 continue;
             }
@@ -1874,6 +1912,11 @@ export class OpushkaSpells {
 
     /** A charge reached a body. */
     _onBody(b, p, t) {
+        this._applyBodyHit(b,p,t);
+        if(b.extra)this._applyBodyHit({...b,name:b.extra,S:SPELLS[b.extra],extra:undefined},p,t);
+    }
+
+    _applyBodyHit(b,p,t) {
         spellLog(`${b.name} → ${t.kind} на ${b.age.toFixed(2)} с, ${p.distanceTo(b.hand).toFixed(1)} м`);
         b.done = true;
         const S = b.S, G = this.glow;
@@ -2168,7 +2211,7 @@ export class OpushkaSpells {
 
     // ----------------------------------------------------------------------------------------------- me: health, falls, ice, the wand
     /** A spell reached me (on my computer: I decide for myself). */
-    hurtMe(name, dir, by, o = null) {
+    hurtMe(name, dir, by, o = null, clash = false) {
         const me = this.me, S = SPELLS[name], P = this.api.player();
         if (me.dead) return;
         if(S.slow){
@@ -2180,7 +2223,7 @@ export class OpushkaSpells {
         }
         if(S.incendiary){this.igniteBody({kind:'me'},by);return;}
         const sphere = this.shields.find((s) => s.by === this._myId() && s.sphere);
-        if (sphere && !S.pierce && !o) return; // (inside my own sphere: only Avada passes)
+        if (sphere && !S.pierce && !o && !clash) return;
         if(S.confuse){this.applyAccentric({kind:'me'},by);return;}
         let hp = o ? o.hp : S.hp || 0, push = o ? o.push : S.push || 0, up = o ? o.up : 0;
         if (S.stun) { me.stun = Math.max(me.stun, S.stun); this.api.hud('💫 Вас оглушили'); }

@@ -261,6 +261,9 @@ export class OpushkaNet {
             this.spells?.duelMaxima(m.id,m.from);
             return;
         }
+        if(net.isHost&&m.t==='opwhirl-ask'&&m.from&&typeof m.id==='string'){this.spells?.whirl?.take(m.id,m.from);return;}
+        if(net.isHost&&m.t==='opwhirl-finish'&&m.from){this.spells?.whirl?.resolve(m.from,m);return;}
+        if(net.isClient&&m.from==='H'&&m.t==='opwhirl'){this.spells?.whirl?.receive(m);return;}
         if (net.isClient && m.from === 'H' && m.t === 'opclash') { this.spells?.netClash(m); return; }
         if (net.isClient && m.from === 'H' && m.t === 'opimpact' && m.who === net.localId && Array.isArray(m.dir) && m.dir.every(Number.isFinite)) {
             this.spells?.hurtMe(m.spell, new this.api.THREE.Vector3(...m.dir), m.by);
