@@ -131,7 +131,8 @@ export function fitArmor(rig, slot, item) {
     };
     if (slot === 'helmet') plate(rig.B.head, [0.10, 0.12, 0.115], [0, 0.125, -0.007], 0x818482);
     if (slot === 'chest') {
-        plate(rig.B.chest, [0.174, 0.17, 0.083], [0, 0, 0.063], 0x838789);
+        const width=rig.profile?.shoulders||1, depth=rig.profile?.depth||1;
+        plate(rig.B.chest, [0.174*width, 0.17, 0.083*depth], [0, 0, 0.063*depth], 0x838789);
         for (const side of ['L', 'R']) plate(rig.B['ua' + side], [0.076, 0.069, 0.075], [0, -0.008, 0], 0xa49a82);
     }
     if (slot === 'legs') for (const side of ['L', 'R']) plate(rig.B['sn' + side], [0.069, 0.26, 0.054], [0, -0.16, 0.006], 0x7d8180, true);
@@ -139,10 +140,13 @@ export function fitArmor(rig, slot, item) {
 
 const silhouettes = ['linen','apron','pleated','wool','jerkin','doublet','vest','coat'];
 export function residentWardrobe(profile, female, seed) {
-    const rand=createRng(seed^0x49f2c23), build=rand(), mass=Math.round(47+build*66);
+    const rand=createRng(seed^0x49f2c23), weight=rand(), frame=rand();
+    const mass=Math.round(48+weight*75+(profile.role==='knight'?7:0));
+    const build=.77+weight*.56, depth=.76+weight*.84, shoulders=.91+frame*.18+weight*.15;
+    const bodyRadius=.265+.11*weight;
     const armor=['knight','king','wizard','vizier'].includes(profile.role);
     const form=female?Math.floor(rand()*4):4+Math.floor(rand()*4);
-    return {...profile,female,mass,build:.84+build*.33,garment:armor?null:silhouettes[form]};
+    return {...profile,female,mass,build,depth,shoulders,bodyRadius,garment:armor?null:silhouettes[form]};
 }
 
 /** Town clothes attach to the same skeleton and move with the wearer, even when down. */
@@ -165,7 +169,7 @@ export function fitTownClothes(rig, profile, skeleton, bodyBones) {
         for(let i=0;i<p.count;i++){
             const x=p.getX(i),y=p.getY(i),z=p.getZ(i),t=(.968-y)/len,angle=Math.atan2(x,z);
             const fold=1+Math.sin(angle*pleats+.19)*(.064*t)+Math.cos(angle*2)*(.054*t);
-            p.setXYZ(i,x*fold*profile.build,y,z*fold*.77*profile.build);
+            p.setXYZ(i,x*fold*profile.build,y,z*fold*.77*profile.depth);
             const influence=.28*t;
             indices.push(bodyBones.hips,x>0?bodyBones.thL:bodyBones.thR,0,0);
             weights.push(1-influence,influence,0,0);

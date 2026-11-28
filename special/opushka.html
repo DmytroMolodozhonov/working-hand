@@ -1961,8 +1961,13 @@ async function buildMannequin(activeHand='R',profile=OUTFITS[5],light=false,seed
   const byBone={};for(const p of bp){if(p.sub)continue;(byBone[p.bone]=byBone[p.bone]||[]).push(p);}
   const bnames=Object.keys(byBone);
   for(let v=0;v<n;v++){const x=P.getX(v),y=P.getY(v),z=P.getZ(v);lp[v*3]=x;lp[v*3+1]=y;lp[v*3+2]=z;
-    const build=1+((profile.build||1)-1)*smooth(.73,.96,y)*(1-smooth(1.42,1.49,y))*(1-smooth(.16,.32,Math.abs(x)));
-    P.setXYZ(v,x*build,y,z*build);
+    if(profile.build){
+      const torso=smooth(.73,.94,y)*(1-smooth(1.41,1.50,y))*(1-smooth(.18,.30,Math.abs(x)));
+      const waist=1-smooth(1.16,1.38,y), shoulders=1+(profile.shoulders-1)*torso;
+      const width=lerp(shoulders,1+(profile.build-1)*torso,waist);
+      const depth=1+(profile.depth-1)*torso*lerp(.55,1,waist);
+      P.setXYZ(v,x*width,y,z*depth+(profile.depth-1)*torso*waist*.024);
+    }
     const ds=[];let best=1e9,bestReg=1;
     for(const b of bnames){let dm=1e9;for(const p of byBone[b]){const d=primD(p,x,y,z);if(d<dm)dm=d;if(d<best){best=d;bestReg=p.reg;}}ds.push([b,dm]);}
     reg[v]=bestReg;
@@ -1974,6 +1979,7 @@ async function buildMannequin(activeHand='R',profile=OUTFITS[5],light=false,seed
     for(let k=0;k<4;k++){si[v*4+k]=boneIdx[ds[k][0]];sw[v*4+k]=w[k]/tot;}}
   g.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(si,4));g.setAttribute('skinWeight',new THREE.Float32BufferAttribute(sw,4));
   g.setAttribute('aReg',new THREE.BufferAttribute(reg,1));g.setAttribute('aLP',new THREE.BufferAttribute(lp,3));
+  if(profile.build)g.computeVertexNormals();
   const body=new THREE.SkinnedMesh(g,mat);body.castShadow=body.receiveShadow=true;body.frustumCulled=false;root.add(body);
   const skeleton=new THREE.Skeleton(BONES.map(b=>B[b]));body.bind(skeleton);
   if(profile.garment)fitTownClothes({root,B},profile,skeleton,boneIdx);

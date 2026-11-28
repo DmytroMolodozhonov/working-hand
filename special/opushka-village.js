@@ -20,10 +20,10 @@ const partKey=(home,material,x,y,z,sx,sy,sz)=>[home.id,material,x,y,z,sx,sy,sz]
     .map(value=>typeof value==='number'?Math.round(value*100):value).join(':');
 const stoneWallMaterials=new Set(['stone','lime','ashlar','brick','castleRock','castleDressed','castleShadow']);
 
-function blocksBody(fromX, fromZ, x, y, z, other, height) {
+function blocksBody(fromX,fromZ,x,y,z,other,height,radius=HERO.BODY_R) {
     const center = other.pos;
     if (other.dead || other.rig?.limp || center.y + (other.crouch ? 1.27 : HERO.BODY_H) <= y || y + height <= center.y) return false;
-    const radius = HERO.BODY_R * 2;
+    radius+=other.profile?.bodyRadius||HERO.BODY_R;
     const ax = fromX - center.x, az = fromZ - center.z;
     const bx = x - center.x, bz = z - center.z;
     const before = ax * ax + az * az, after = bx * bx + bz * bz;
@@ -1385,7 +1385,7 @@ export class OpushkaVillage {
             else vel.multiplyScalar(Math.exp(-dt * 2.6));
             const nx = pos.x + vel.x * dt, nz = pos.z + vel.z * dt;
             const floor = this.floor(nx, pos.y, nz, this.api.ground(nx, nz));
-            const bodyInWay = blocksBody(pos.x,pos.z,nx,pos.y,nz,player,HERO.BODY_H);
+            const bodyInWay = blocksBody(pos.x,pos.z,nx,pos.y,nz,player,HERO.BODY_H,profile.bodyRadius);
             if (bodyInWay) {
                 vel.multiplyScalar(0.15);
             } else if (!this.solidAt(nx, pos.y, nz) && floor - pos.y < 0.66) {

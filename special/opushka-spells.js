@@ -276,7 +276,7 @@ export class OpushkaSpells {
         const out = [], P = this.api.player();
         if (!this.me.dead) out.push({ kind: 'me', c: new V3(P.pos.x, P.pos.y + 0.95, P.pos.z), base: P.pos, r: HERO.BODY_R, h: HERO.BODY_H });
         for (const [id, R] of this.api.remotes()) if (R.rig && !R.dead) out.push({ kind: 'friend', id, c: new V3(R.P.pos.x, R.P.pos.y + 0.95, R.P.pos.z), base: R.P.pos, r: HERO.BODY_R, h: HERO.BODY_H });
-        this.api.village?.()?.people.forEach((npc) => { if (!npc.dead) out.push({ kind: 'resident', id: npc.id, npc, c: npc.pos.clone().add(new V3(0, 0.95, 0)), base: npc.pos, h: HERO.BODY_H, r: HERO.BODY_R }); });
+        this.api.village?.()?.people.forEach((npc) => { if (!npc.dead) out.push({ kind: 'resident', id: npc.id, npc, c: npc.pos.clone().add(new V3(0, 0.95, 0)), base: npc.pos, h: HERO.BODY_H, r: npc.profile?.bodyRadius||HERO.BODY_R }); });
         this.api.pigs.forEach((pg, i) => { if (!pg.dead) out.push({ kind: 'pig', i, pg, c: pg.pos.clone().add(_v.set(0, 0.45 * (pg.sc || 1), 0)), r: 0.45 * (pg.sc || 1) }); });
         return out;
     }
@@ -441,7 +441,7 @@ export class OpushkaSpells {
                     consider('resident',person,new V3(x[i],x[i+1],x[i+2]),i/3,person.dead||!person.mage);
                 }
             }else if(!person.dead){
-                const t=segCapsule(origin,end,person.pos,HERO.BODY_R,HERO.BODY_H);
+                const t=segCapsule(origin,end,person.pos,person.profile?.bodyRadius||HERO.BODY_R,HERO.BODY_H);
                 if(t!==null&&t*range<first){
                     const point=origin.clone().lerp(end,t);
                     if(!this._worldHit(origin,point,.02)){

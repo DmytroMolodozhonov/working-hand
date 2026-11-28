@@ -13,21 +13,26 @@ const links = [
     ['thR', 'snR', P.HIPL, P.KNL], ['snR', 'ftR', P.KNL, P.FTL],
     ['thL', 'snL', P.HIPR, P.KNR], ['snL', 'ftL', P.KNR, P.FTR],
 ];
-let spec;
+const specs=new Map();
 const delta = (a, b) => a.map((value, i) => value - b[i]);
 
 function descriptor(rig, rest) {
     const points = anchors.map(([i, bone, off = [0, 0, 0]]) => [i, rig.B[bone], ...off]);
-    spec ||= makeSpec({
-        rest: anchors.map(([, name, off = [0, 0, 0]]) => rest[name].map((value, i) => value + off[i])),
-        r: [.136, .095, .095, .105, .105, .073, .073, .085, .068, .085, .068],
-        torsoR: [.154, .137, .109], faces: 1,
-    });
+    const size=Math.round((rig.profile?.bodyRadius||.32)*50), torso=size/16;
+    let spec=specs.get(size);
+    if(!spec){
+        spec=makeSpec({
+            rest:anchors.map(([,name,off=[0,0,0]])=>rest[name].map((value,i)=>value+off[i])),
+            r:[.136,.095*torso,.095*torso,.105*torso,.105*torso,.073,.073,.085,.068,.085,.068],
+            torsoR:[.154*torso,.137*torso,.109*torso],faces:1,
+        });
+        specs.set(size,spec);
+    }
     const limbs = links.map(([bone, end, from, to]) => ({ obj: rig.B[bone], from, to, rest: delta(rest[end], rest[bone]) }));
     const stiff = ['hips', 'spine', 'chest', 'head', 'faR', 'faL', 'hdL', 'hdR', 'ftL', 'ftR'].map(bone => rig.B[bone]);
     const head = { obj: rig.B.neck, rest: delta(spec.rest[P.HEAD], rest.neck) };
     return { root: () => rig.B.root, rootY: () => 0, hipLocal: [0, rest.thL[1], 0],
-        restQ: restQuat(spec), points: () => points, limbs: () => limbs, stiff: () => stiff, head: () => head };
+        spec, restQ: restQuat(spec), points: () => points, limbs: () => limbs, stiff: () => stiff, head: () => head };
 }
 
 export function tumble(rig, rest, motion, direction, energy, grounded, dead) {
@@ -41,7 +46,7 @@ export function tumble(rig, rest, motion, direction, energy, grounded, dead) {
         rig.limp.doll.push(direction.x * energy * .55, Math.min(2, energy * .18), direction.z * energy * .55);
         return;
     }
-    const layout = descriptor(rig, rest), doll = new Ragdoll(spec);
+    const layout = descriptor(rig, rest), doll = new Ragdoll(layout.spec);
     fromRig(doll, layout, rig);
     const lift=grounded?Math.min(.44,Math.max(0,motion.y)*.059):0;
     for(let i=1;i<doll.x.length;i+=3)doll.x[i]+=lift;
@@ -101,7 +106,7 @@ export function limpPose(rig, pos) {
 export function applyLimpPose(rig, rest, pos, pose, blend) {
     if (!rig.limp) {
         const layout=descriptor(rig,rest);
-        rig.limp={doll:new Ragdoll(spec),layout};
+        rig.limp={doll:new Ragdoll(layout.spec),layout};
         blend=1;
     }
     const origin=[pos.x,pos.y,pos.z], x=rig.limp.doll.x;
