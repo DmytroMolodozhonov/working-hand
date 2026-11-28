@@ -8,7 +8,7 @@ import { CASTLE_PLAN, CASTLE_HOUSES, MARKET_SITE, TOWN_PATHS, TOWN_STALLS, build
 import { stallTrades, SHOPS } from '../src/game/MarketGoods.js';
 import { VillagerBrain, detectIntent } from '../src/game/VillagerBrain.js';
 import { SpeechBubble } from '../src/ui/SpeechBubble.js';
-import { armKnight, prepareSword, swingSword } from './opushka-swords.js';
+import { armKnight, prepareSword, swingSword, swordFootwork } from './opushka-swords.js';
 import { slowFactor, tickSlow } from '../src/game/Slow.js';
 import { Attention, ATT, mayNotice } from '../src/game/Attention.js';
 import { Speech } from '../src/audio/Speech.js';
@@ -1370,11 +1370,8 @@ export class OpushkaVillage {
             const walk=fetching||(enemy||person.follow||listening?new V3():this.routeWalk(person,dt));
             if (!fetching&&enemy) {
                 walk.copy(enemy).sub(pos).setY(0).normalize();
-                if(person.sword){
-                    if(person.sword.move)walk.multiplyScalar(person.sword.move.time<.8?.22:.07);
-                    else if(distance<.86)walk.multiplyScalar(-.44);
-                    else if(distance<1.48)walk.set(-walk.z,0,walk.x).multiplyScalar(person.mass<75?.44:-.30);
-                }else if (profile.role === 'resident' || person.stall || distance < 3) walk.negate();
+                if(person.sword)swordFootwork(person,distance,walk);
+                else if (profile.role === 'resident' || person.stall || distance < 3) walk.negate();
                 else if (person.mage && distance < 10) walk.multiplyScalar(0.04);
             } else if(!fetching) {
                 if(person.follow&&!listening){

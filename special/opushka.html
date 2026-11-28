@@ -2258,7 +2258,7 @@ function animateMannequin(c,dt,speed,P){
   if(move<0.1&&P.grounded){c.idleT+=dt;c.shiftT-=dt;if(c.shiftT<=0){c.shiftTarget=(Math.random()<0.5?-1:1)*(0.012+Math.random()*0.02);c.shiftT=3+Math.random()*4;}}else{c.idleT=0;c.shiftTarget=0;}
   const shift=spr(c.shift,c.shiftTarget,dt,0.8,0.8);
   const sway=spr(c.sway,Math.sin(ph)*0.028*(1-run)*move*(1-crouch*0.5)*(1-air),dt,3,0.6);
-  const leanT=lerp(0.03,0.24,run)*move+crouch*0.32+clamp(accF*0.035,-0.25,0.3)+prep*0.35+air*(leap?0.25:0.1)*(P.vy>0?1:0.5);
+  const leanT=(P.sword?.lean||0)+lerp(0.03,0.24,run)*move+crouch*0.32+clamp(accF*0.035,-0.25,0.3)+prep*0.35+air*(leap?0.25:0.1)*(P.vy>0?1:0.5);
   const lean=spr(c.lean,leanT,dt,2.4,0.38);
   const roll=spr(c.roll,clamp(-turn*speed*0.035,-0.3,0.3),dt,2.2,0.45);
   const chestLag=spr(c.chestLag,lean,dt,1.6,0.3);
@@ -2273,7 +2273,7 @@ function animateMannequin(c,dt,speed,P){
     for(const K of ['L','R']){const L=c.legs[K],s=K==='L'?1:-1;L.plant.copy(P.pos).addScaledVector(right,-s*0.12).addScaledVector(fwd,(s>0?0.08:-0.06)*(leap?1.5:0.5));L.plant.y=footFloor(L.plant.x,L.plant.z)+0.065;L.swing=false;}}
   const hy=P.grounded?spr(c.hipsY,hipTarget,dt,3.6,0.45):(c.hipsY.x=lerp(c.hipsY.x,hipTarget,1-Math.exp(-dt*25)),c.hipsY.v=0,c.hipsY.x);
   B.hips.position.set(-(sway+shift),hy-P.pos.y,lerp(0,0.04,run)*move-crouch*0.05-prep*0.04);
-  const twist=Math.sin(ph)*lerp(0.09,0.15,run)*move*(1-air);
+  const twist=Math.sin(ph)*lerp(0.09,0.15,run)*move*(1-air)+(P.sword?.turn||0);
   const hipE=[lean*0.35,twist,roll*0.5-Math.cos(ph)*0.035*move*(1-air)+shift*1.2];
   B.hips.quaternion.setFromEuler(_e.set(hipE[0],hipE[1],hipE[2],'YXZ'));
   const breathe=Math.sin(t*1.55);
