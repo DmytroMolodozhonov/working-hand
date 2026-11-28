@@ -25,6 +25,9 @@
  */
 import * as THREE from 'three';
 import { VoiceService } from '../src/input/VoiceService.js';
+import { SPELL_GEN, SPELL_SR } from '../src/audio/SpellMusic.js';
+import { mayCast } from '../src/game/Concentration.js';
+import { OpushkaFireworks } from './opushka-fireworks.js';
 import { matchSpell, windPushAt, WIND_BODY_K } from '../src/fx/SpellManager.js';
 import { BURN } from '../src/game/Burning.js';
 import { FIREFIGHT, inCone } from '../src/game/Firefighting.js';
@@ -159,6 +162,7 @@ export class OpushkaSpells {
     /** At loading: everything that will ever be drawn, made now (no shader made in the middle of a fight; one light, always there). */
     init() {
         const { scene, U } = this.api;
+        this.fireworks=new OpushkaFireworks(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -347,8 +351,12 @@ export class OpushkaSpells {
             if (S && !this.me.dead) this.api.hud(this.me.frozen > 0 ? '❄️ Во льду не поколдуешь' : '💫 Вы оглушены');
             return;
         }
+        if(this.fireworks?.run&&(name==='Fireworks'||!mayCast('Fireworks',name))){
+            this.api.hud('🎆 Салют ещё идёт — «Стоп», чтобы закончить');
+            return;
+        }
         if(water){this.castWaterball(name,boost);return;}
-        if ((this.me.wandOut || this.api.wandHeld?.() === false) && S.kind !== 'shield' && S.kind!=='fireFlower' && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
+        if ((this.me.wandOut || this.api.wandHeld?.() === false) && S.kind !== 'shield' && S.kind!=='fireFlower' && !(this.noHarm&&name==='Fireworks') && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
         if (this.api.knows?.(name) === false) { this.api.hud('Сначала изучите это заклинание со свитка'); return; }
         const canonical = name === 'SapiraDuel' ? 'Sapira' : name === 'LevitateDuel' ? 'Levitation' : name;
         const cost = SPELL_COST[canonical] ?? 0;
@@ -411,9 +419,9 @@ export class OpushkaSpells {
             const success=S.kind==='light'?this._lightSpell(name,o,d):this._utility(name,o,d);
             if(success){
                 if(!this.noHarm)this.mana-=cost;
-                if(name!=='Invisibility')this.noteInvisibleAction(this._myId());
+                if(name!=='Invisibility'&&name!=='Fireworks')this.noteInvisibleAction(this._myId());
                 if(name!=='Featherfall'&&name!=='WaterWalk')this._succeeded(name);
-                this.sound(name==='Featherfall'?'gust':name==='WaterWalk'?'splash':'cast',o,.45);
+                if(name!=='Fireworks')this.sound(name==='Featherfall'?'gust':name==='WaterWalk'?'splash':'cast',o,.45);
                 this.api.hud('«'+S.ru+'»');
             }
             return;
@@ -748,22 +756,13 @@ export class OpushkaSpells {
         if(name==='Up')return this.api.up?.()||false;
         if(name==='SuitUp')return this.api.suitUp?.()||false;
         if(name==='Fire')return this._campfire(o,d);
-        if(name==='Fireworks'){
-            const p=o.clone().add(new V3(0,1.29,0)).addScaledVector(d,2.1);
-            const hues=[0xffb153,0xe27cf1,0x69ddff,0xf0ff9f];
-            for(let i=0;i<120;i++){
-                const theta=Math.random()*Math.PI*2,y=Math.random()*2-1,r=Math.sqrt(1-y*y);
-                const v=new V3(Math.sin(theta)*r,y,Math.cos(theta)*r).multiplyScalar(rnd(2.3,6.4));
-                this.glow.spawn(p,v,hues[i%hues.length],rnd(.05,.097),rnd(.74,1.45),{drag:.95,grav:3.1});
-            }
-            this.flash(p,0xffae77,2.1,.21);
-            return true;
-        }
+        if(name==='Fireworks')return this.fireworks?.start(o,d)||false;
         if(name==='Stand'){
             if(this.api.rig()?.limp){this.me.stun=0;this.api.recover?.(this.api.player());return true;}
             return this.api.standSpell?.()||false;
         }
         if(name==='Stop'){
+            if(this.fireworks)this.fireworks.run=null;
             this.stopInvisibility();
             this.featherfall=false;
             this.waterWalk=null;
@@ -1417,6 +1416,7 @@ export class OpushkaSpells {
     update(dt) {
         const { U } = this.api;
         this._me(dt);
+        this.fireworks?.update(dt);
         this.stepLift(dt);
         this._lampStep();
         this._followStep(dt);
@@ -2335,15 +2335,22 @@ export class OpushkaSpells {
         };
     }
 
-    sound(kind, p, vol = 1) {
+    sound(kind, p, vol = 1, _color, options = null) {
         const C = this.api.audio(); if (!C) return;
         this.makeSounds(C);
+        if(!this.snd[kind]&&kind.startsWith('fxFw')&&SPELL_GEN[kind]){
+            const samples=SPELL_GEN[kind](SPELL_SR);
+            const buffer=C.createBuffer(1,samples.length,SPELL_SR);
+            buffer.getChannelData(0).set(samples);
+            this.snd[kind]=buffer;
+        }
         const buf = this.snd?.[kind]; if (!buf) return;
         const cam = this.api.camera, d = cam.position.distanceTo(p);
         const g = C.createGain(), pan = C.createStereoPanner ? C.createStereoPanner() : null;
-        g.gain.value = Math.min(1, vol * 2.4 / (1 + d * 0.12));
+        g.gain.value = Math.min(1, vol * 2.4 / (1 + d / (options?.ref??(1/.12))));
         const rel = p.clone().sub(cam.position).applyQuaternion(cam.quaternion.clone().invert());
         const src = C.createBufferSource(); src.buffer = buf;
+        if(options?.rate)src.playbackRate.value=options.rate;
         const f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 18000 / (1 + d * 0.04);
         src.connect(f).connect(g);
         if (pan) { pan.pan.value = clamp(rel.x / Math.max(1, Math.abs(rel.z) + Math.abs(rel.x)), -1, 1); g.connect(pan).connect(C.destination); } else g.connect(C.destination);
