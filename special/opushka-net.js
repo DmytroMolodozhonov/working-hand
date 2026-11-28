@@ -68,6 +68,7 @@ export class OpushkaNet {
             this.spells?.cauldrons?.sync(id);
             this.spells?.breakthrough?.sync(id,net);
             this.spells?.airBubble?.sync(id,net);
+            this.spells?.weather?.sync(id,net);
         });
         net.on('disconnected', ({ reason }) => { this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
@@ -209,6 +210,7 @@ export class OpushkaNet {
         if(m.t==='opwallrise'){this.spells?.breakthrough?.message(m,net);return;}
         if(m.t==='opair'){this.spells?.airBubble?.message(m,net);return;}
         if(m.t==='opwave'){this.spells?.waves?.message(m,net);return;}
+        if(m.t==='opstorm'){this.spells?.weather?.message(m,net);return;}
         if(net.isClient&&m.from==='H'&&m.t==='opovergrown'&&m.who===net.localId&&
             (m.name==='Overgrown'||m.name==='OvergrownMaxima')&&Array.isArray(m.v)&&m.v.length===3&&
             m.v.every(v=>Number.isFinite(v)&&Math.abs(v)<=35)){

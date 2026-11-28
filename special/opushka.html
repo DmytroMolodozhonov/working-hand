@@ -178,7 +178,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,
@@ -200,7 +200,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   },
   airGust:(...args)=>airFx.gust(...args),blowItems:push=>inventory?.blowLoose(push),
   fallResident:(state,dir,force)=>tipAvatar(state.rig,state,dir,force),liftFloor:(x,z,y)=>bodyWorld.floor(x,z,y),
-  flourishFloor,breathHud,
+  flourishFloor,breathHud,skyOpen:stormSkyOpen,stormTint,
   invisibleAppearance:()=>[charRoot,charCustom?.wrap,inventory?.held.L?.model,inventory?.held.R?.model],
   knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
@@ -998,6 +998,28 @@ function buildSky(){
   pmrem=new THREE.PMREMGenerator(renderer);
 }
 const sunDir=new V3();
+let stormStrength=0;
+function stormTint(k){
+  if(!cloudMat||!sun)return;
+  stormStrength=k;
+  sun.intensity=T.sunI*(1-.73*k);
+  scene.environmentIntensity=T.env*(1-.27*k);
+  cloudMat.uniforms.uCover.value=T.cover-.32*k;
+  cloudMat.uniforms.uSunCol.value.copy(sun.color).multiplyScalar((1.1+FOG.away.r*.8)*(1-.72*k));
+  cloudMat.uniforms.uAmb.value.copy(FOG.zen).lerp(FOG.away,.6).multiplyScalar(1-.32*k);
+  U.uWindStr.value=T.wind+.22*k;
+}
+function stormSkyOpen(point){
+  const {x,y,z}=point,ground=groundH(x,z);
+  if(y<-.03&&waterAt(x,z))return false;
+  for(let probe=y+.15;probe<ground+.12;probe+=.32)if(surfaceDensity(x,probe,z)>.10)return false;
+  for(const town of village?.active||[])for(const part of town.candidates(x,x,z,z)){
+    if(part.broken||!part.roof&&!part.solid)continue;
+    const {min,max}=part.bounds;
+    if(max.y>y+.27&&x>=min.x&&x<=max.x&&z>=min.z&&z<=max.z&&town.inFootprint(part,x,z,0))return false;
+  }
+  return !spells.breakthrough?.boxes(x,x,z,z).some(box=>box.minY>=y+.24);
+}
 function applyTOD(){
   const el=T.el*Math.PI/180,az=T.az*Math.PI/180;sunDir.set(Math.cos(el)*Math.sin(az),Math.sin(el),Math.cos(el)*Math.cos(az)).normalize();
   const su=sky.material.uniforms;su.turbidity.value=T.turb;su.rayleigh.value=T.ray;su.mieCoefficient.value=T.mie;su.mieDirectionalG.value=T.g;su.sunPosition.value.copy(sunDir);
@@ -1020,6 +1042,7 @@ function applyTOD(){
   if(post){post.fin.uniforms.uFogD.value=T.fogD;post.fin.uniforms.uFogFall.value=T.fogFall;post.fin.uniforms.uFogBase.value=T.fogBase;post.fin.uniforms.uExposure.value=T.exp;
     post.fin.uniforms.uFogAway.value.copy(FOG.away);post.fin.uniforms.uFogSun.value.copy(FOG.sun);post.fin.uniforms.uSunCol.value.copy(sc);post.fin.uniforms.uGrade.value.fromArray(T.grade);post.rays.uniforms.uSunCol.value.copy(sc).multiplyScalar(T.rays);}
   if(impMat){impMat.uniforms.uSunCol.value.copy(sc).multiplyScalar(T.sunI/Math.PI);impMat.uniforms.uAmb.value.copy(FOG.ambient).multiplyScalar(T.env*0.95);}
+  if(stormStrength)stormTint(stormStrength);
 }
 
 /* ---------- terrain ---------- */
