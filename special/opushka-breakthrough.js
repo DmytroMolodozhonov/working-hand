@@ -166,7 +166,7 @@ export class OpushkaBreakthrough {
             const earlier=this.requests.get(m.from);
             if(earlier?.reply.id===m.id){net.sendTo(m.from,earlier.reply);return;}
             const body=this.spells._bodyOf(m.from),{dir,name}=m;
-            const allowed=body&&name==='Breakthrough'&&
+            const allowed=body&&(name==='Breakthrough'||name==='BreakthroughMaxima')&&
                 Array.isArray(dir)&&dir.length===3&&dir.every(Number.isFinite)&&Math.abs(dir[1])<.02&&
                 Math.abs(Math.hypot(dir[0],dir[2])-1)<.03&&this.clock-(earlier?.time??-Infinity)>=1.5;
             const job=allowed?this.prepare(body,new Vector3(...dir),name):null;
