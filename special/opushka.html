@@ -1641,12 +1641,23 @@ function updatePlayer(dt){
   if(player.landT>0.1)target.multiplyScalar(0.4);
   if(charRig?.limp){
     spells.featherfall=false;spells.waterWalk=null;player.fallTop=null;
+    spells.flySpell?.flight.reset();player.magicTilt=0;player.magicMoving=false;
     player.flying=false;wingFlight?.land();stepLimp(charRig,bodyWorld,dt,player);
   }else{
   player.vel.lerp(target,1-Math.exp(-dt*(player.swimming?2.8:player.grounded?(len>0?5:7):0.7)));
   const beforeFly=wingFlight?.state.air;
-  if(wingFlight&&dt>0){
-    const floor=caves?.floor(player.pos.x,player.pos.z,player.pos.y)??groundH(player.pos.x,player.pos.z);
+  const floor=wingFlight||spells.flySpell?.flight.busy?bodyWorld.floor(player.pos.x,player.pos.z,player.pos.y+.29):player.pos.y;
+  const magic=dt>0?spells.flySpell?.step(dt,player,player.pos.y-floor):null;
+  if(magic){
+    wingFlight?.land();flightBoost=false;
+    player.flying=true;player.grounded=false;player.jumpPrep=0;joy.jump=false;
+    player.yaw=wrapA(player.yaw+magic.yawRate*dt);
+    player.walkYaw=player.yaw;
+    player.vy=magic.up;
+    player.vel.set(-Math.sin(player.yaw)*magic.forward,0,-Math.cos(player.yaw)*magic.forward);
+  }else if(player.magicMoving||spells.flySpell?.flight.busy)player.flying=false;
+  player.magicMoving=!!magic;
+  if(!magic&&wingFlight&&dt>0){
     const st=wingFlight.step(dt,performance.now(),{pose:cam?zns.raw:null,at:zns.at,pitch:player.pitch,alt:player.pos.y-floor,
       ground:player.grounded?Math.hypot(player.vel.x,player.vel.z):0,boost:flightBoost,blocked:player.locked||player.swimming});
     flightBoost=false;
@@ -1659,6 +1670,12 @@ function updatePlayer(dt){
   }
   const p=player.pos,oldX=p.x,oldZ=p.z,oldY=p.y,head=player.crouch?1.27:1.74;
   p.addScaledVector(player.vel,dt);collide(p);
+  if(magic&&Math.hypot(p.x-oldX,p.z-oldZ)>.001){
+    const a=new V3(oldX,p.y+.85,oldZ),b=new V3(p.x,p.y+.85,p.z);
+    if(spells._worldHit(a,b,.20)){
+      p.x=oldX;p.z=oldZ;player.vel.set(0,0,0);spells.flySpell.flight.speed*=.35;
+    }
+  }
   p.x=clamp(p.x,-PLAY,PLAY);p.z=clamp(p.z,-PLAY,PLAY);
   if(caves&&(caves.tile(oldX,oldZ)||caves.tile(p.x,p.z))&&!caves.canStand(p.x,p.y,p.z,head)){
     if(caves.canStand(p.x,p.y,oldZ,head)){p.z=oldZ;player.vel.z=0;}
@@ -1708,6 +1725,9 @@ function updatePlayer(dt){
       player.vy=spells.fallVelocity(player.vy,dt);
     }
     p.y+=player.vy*dt;
+    if(magic&&player.vy>0&&spells._worldHit(new V3(p.x,oldY+head-.08,p.z),new V3(p.x,p.y+head,p.z),.045)){
+      p.y=oldY;player.vy=0;spells.flySpell.flight.speed*=.45;
+    }
     if(player.vy>0&&caves?.tile(p.x,p.z)&&surfaceDensity(p.x,p.y+head,p.z)>0){p.y=oldY;player.vy=0;if(wingFlight?.state.air)wingFlight.state.vy=0;}
     if(p.y<=g&&player.vy<0){
       const landingSpeed=-player.vy,drop=Math.max(0,((player.fallTop??p.y)-g)/.52);
@@ -1724,7 +1744,7 @@ function updatePlayer(dt){
   }else player.pos.y=dt>0?lerp(player.pos.y,g,1-Math.exp(-dt*14)):g;}
   if(heldByWater)spells.waterWalkContact(dt,player,-outdoors);
   if(beforeFly&&!player.flying)flightBoost=false;
-  if(player.swimming){player.flying=false;wingFlight?.land();}
+  if(player.swimming){player.flying=false;wingFlight?.land();if(magic)spells.flySpell.flight.land('water');}
   }
   player.landT=Math.max(0,player.landT-dt);
   const speed=Math.hypot(player.vel.x,player.vel.z);
@@ -2298,7 +2318,7 @@ function twoBoneKnee(a,t,l1,l2,pole){
   const pp=pole.clone().sub(dir.clone().multiplyScalar(pole.dot(dir))).normalize();
   return {knee:a.clone().addScaledVector(dir,cosA*l1).addScaledVector(pp,sinA*l1),end:a.clone().add(d)};
 }
-const _wandDown=new V3();
+const _wandDown=new V3(),_flightTilt=new THREE.Quaternion(),_flightAxis=new V3(1,0,0);
 function aimBone(c,name,dirC,poleC,parentQc){const m=c.basis(dirC,poleC).multiply(c.restB[name]);const Qc=new THREE.Quaternion().setFromRotationMatrix(m);
   c.B[name].quaternion.copy(parentQc.clone().invert().multiply(Qc));return Qc;}
 const wp_=(b,out)=>b.getWorldPosition(out);
@@ -2486,6 +2506,7 @@ function animateMannequin(c,dt,speed,P){
     B['hd'+K].quaternion.setFromEuler(_e.set(staffHand?-0.2:0.15+run*0.2,s*-0.1,staffHand?0.35:s*0.05,'XYZ'));
   }
   bendFingers(c,dt);
+  if(P.magicTilt)B.hips.quaternion.premultiply(_flightTilt.setFromAxisAngle(_flightAxis,P.magicTilt));
   (c.holder||charRoot).updateMatrixWorld(true);
   if(c.cape)updateCape(c,dt,P);
   if(!c.holder||P.pos.distanceToSquared(player.pos)<70**2)moveHair(c.hair,dt,t,U.uWind.value,c.acc,P===player?spells.me.fall:P.fall||0);
@@ -2575,6 +2596,9 @@ async function loadCustomCharacter(files){
   }catch(e){console.error(e);st.textContent='Не удалось загрузить: '+(e.message||e)+'. Нужен .glb или .fbx.';}
 }
 function animateCustom(c,dt,speed,P){
+  const tilt=P.magicTilt||0;
+  c.wrap.rotation.x=tilt;
+  c.wrap.position.set(0,.9*(1-Math.cos(tilt)),-.9*Math.sin(tilt));
   const run=clamp((speed-2.2)/2,0,1),walk=clamp(speed/1.2,0,1)*(1-run),air=P.grounded?0:1;
   const w={idle:(1-walk-run)*(1-air),walk:walk*(1-air),run:run*(1-air),jump:air};
   if(!c.actions.jump){w.idle+=air*0.5;w.walk+=air*0.5;}

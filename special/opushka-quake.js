@@ -182,7 +182,7 @@ export class OpushkaQuake {
             const who=target.id??target.pg??S._myId(),pos=target.base||target.pg?.pos;
             if(!pos||who===w.by||w.hit.has(who)||Math.abs(pos.y-this.api.groundH(pos.x,pos.z))>1.15||
                 this.api.waterAt(pos.x,pos.z)||!quakeStrip(w.origin,w.dir,pos,front,w.length,w.half))continue;
-            if(target.kind==='me'&&(this.api.player().flying||this.api.player().swimming))continue;
+            if(target.flying||target.kind==='me'&&(this.api.player().flying||this.api.player().swimming))continue;
             w.hit.add(who);
             if(S.shields.some(s=>s.by===who&&s.sphere&&!s.dead))continue;
             if(target.kind==='me')S.hurtMe(w.name,dir,w.by);

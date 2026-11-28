@@ -125,6 +125,8 @@ export class OpushkaNet {
             P.vel.set(stale ? 0 : T.vx, 0, stale ? 0 : T.vz);
             const was = P.grounded;
             P.vy = T.vy; P.grounded = T.g; P.crouch = T.c; P.airStyle = T.leap ? 'leap' : 'tuck'; P.view = T.third ? 'third' : 'first'; P.landT = T.landT;
+            P.flying=!stale&&T.flying;
+            P.magicTilt=((stale?0:T.magicTilt)-(P.magicTilt||0))*k+(P.magicTilt||0);
             if (!was && P.grounded) P.justLanded = Math.min(-2, T.vyWas || -4);
             const speed = Math.hypot(P.vel.x, P.vel.z);
             if ((R.st & 9) && T.limp) this.api.remoteFall?.(R.rig,P.pos,T.limp,k);
@@ -167,10 +169,10 @@ export class OpushkaNet {
         };
         const free = rig?.fingers?.[rig?.activeHand === 'L' ? 'R' : 'L'];
         const curl = free?.cur ? Array.from(free.cur, r2) : 0;
-        const fl = (P.grounded ? 1 : 0) | (P.crouch ? 2 : 0) | (P.airStyle === 'leap' ? 4 : 0) | (P.view === 'third' ? 8 : 0);
+        const fl = (P.grounded ? 1 : 0) | (P.crouch ? 2 : 0) | (P.airStyle === 'leap' ? 4 : 0) | (P.view === 'third' ? 8 : 0) | (P.flying ? 16 : 0);
         const look = this.api.look?.();
         const appearance = look ? [look.skin, look.hairColor, look.topColor, look.hair, look.face] : undefined;
-        return { t: 'p', appearance, s: [r2(P.pos.x), r2(P.pos.y), r2(P.pos.z), r3(P.faceYaw), r3(P.yaw), r3(P.pitch), r2(P.vel.x), r2(P.vel.z), r2(P.vy), fl, r2(P.landT || 0), this.spells?.stateBits() || 0], a: [arm('L'), arm('R')], c: curl, limp:limpPose(rig,P.pos), lf:this.spells?.followPose(), wb:this.spells?.waterball?.pose() };
+        return { t: 'p', appearance, s: [r2(P.pos.x), r2(P.pos.y), r2(P.pos.z), r3(P.faceYaw), r3(P.yaw), r3(P.pitch), r2(P.vel.x), r2(P.vel.z), r2(P.vy), fl, r2(P.landT || 0), this.spells?.stateBits() || 0], a: [arm('L'), arm('R')], c: curl, limp:limpPose(rig,P.pos), lf:this.spells?.followPose(), wb:this.spells?.waterball?.pose(), ft:P.magicTilt ? r2(P.magicTilt) : undefined };
     }
 
     _pigs() {
@@ -340,6 +342,8 @@ export class OpushkaNet {
         }else R.followLight=null;
         T.limp=(R.st&9)&&Array.isArray(m.limp)&&m.limp.length===33&&m.limp.every(v=>Number.isFinite(v)&&Math.abs(v)<3)?m.limp:null;
         T.g = !!(s[9] & 1); T.c = !!(s[9] & 2); T.leap = !!(s[9] & 4); T.third = !!(s[9] & 8); T.landT = s[10] || 0;
+        T.flying=!!(s[9]&16);
+        T.magicTilt=Number.isFinite(m.ft)?Math.max(0,Math.min(1.6,m.ft)):0;
         R.last = performance.now();
         // his arms (the directions his own camera gave) and the fingers of his free hand
         const A = R.arms.dirs;

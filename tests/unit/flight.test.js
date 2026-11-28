@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { FlightController, FLIGHT } from '../../src/game/Flight.js';
 import { torsoMetrics } from '../../src/input/PoseInterpreter.js';
 import { matchSpell } from '../../src/fx/SpellManager.js';
+import { OpushkaFlySpell } from '../../special/opushka-fly-spell.js';
 
 const neutral = { lateral: 0, depth: -0.05, noseRel: 0.9 };
 const run = (f, seconds, input) => {
@@ -10,6 +11,28 @@ const run = (f, seconds, input) => {
     for (let i = 0; i < Math.round(seconds * 60); i++) out = f.update(1 / 60, input);
     return out;
 };
+
+test('Opushka refunds the takeoff payment when the tracked arms drop before confirmation', () => {
+    const player = { pos: { y: 0 }, pitch: 0, vy: 0, grounded: true };
+    let raised = true;
+    const spells = {
+        api: {
+            player: () => player, rig: () => null, armsLive: () => true, hud() {},
+            pose: () => {
+                const wrist = { y: raised ? .16 : .7 }, shoulder = { y: .43 };
+                return { leftWrist: wrist, rightWrist: wrist, leftShoulder: shoulder, rightShoulder: shoulder, torso: neutral };
+            },
+        },
+        mana: 60, maxMana: 60, sound() {}, _succeeded() { assert.fail('a cancelled takeoff is not a cast success'); },
+    };
+    const spell = new OpushkaFlySpell(spells);
+    spell.cast();
+    assert.equal(spells.mana, 40);
+    raised = false;
+    for (let i = 0; i < 40; ++i) spell.step(.02, player, 0);
+    assert.equal(spell.flight.state, 'idle');
+    assert.ok(spells.mana > 58 && spells.mana <= 60);
+});
 
 test('«Флайн» is recognised by voice (and does not clash with other spells)', () => {
     for (const w of ['флайн', 'Флайн', 'флаин', 'флай', 'fly', 'полёт']) assert.equal(matchSpell(w), 'Flight', w);
