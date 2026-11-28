@@ -252,7 +252,7 @@ export class DarkFog {
             f.mat.uniforms.uSeer.value = (night || f.by === g.localId) ? 1 : 0; // (the caster sees through his own fog — the author 06.11)
             f.mesh.visible = R > 0.5 && skin > 0.01 && f.mesh.position.distanceToSquared(g.camera.position) < (FOG.R * 6) ** 2;
             // the jet: smoke from the wand toward the middle while it is let out
-            if (f.t < FOG.RELEASE) {
+            if (f.e < 0 && f.t < FOG.RELEASE) {
                 f.emit += dt * 48;
                 this._wandOf(f, _o);
                 while (f.emit >= 1) { f.emit -= 1; this._puff(_o, f); }

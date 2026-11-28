@@ -195,6 +195,16 @@ export class OpushkaNet {
         }
         if (m.t === 'cast' && m.from !== net.localId) { this.spells?.netCast(m); return; }
         if(m.t==='opvacuum-stop'&&m.from){this.spells?.douseSprays.delete(m.from);return;}
+        if(m.t==='opcaligo-stop'&&m.from){this.spells?.darkFog?.stopBy(m.from);return;}
+        if(m.t==='opcaligo'&&m.from&&m.from!==net.localId){
+            const remote=this.remotes.get(m.from);
+            if(!remote?.target||![m.p,m.back].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)))return;
+            const point=new this.api.THREE.Vector3(...m.p),back=new this.api.THREE.Vector3(...m.back);
+            if(back.lengthSq()<82**2&&point.clone().add(back).distanceToSquared(remote.P.pos)<9**2){
+                this.spells?.darkFog?.fire(point,back,m.from);
+            }
+            return;
+        }
         if(m.t==='opwater-drop'&&m.from&&m.from!==net.localId){
             const remote=this.remotes.get(m.from);
             if(!remote?.target||![m.p,m.v].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite))||!(m.r>=.05&&m.r<=1.6))return;

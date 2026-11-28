@@ -33,14 +33,14 @@ export const FOG = {
 /** The radius at `t` s since the cast (an ease-out while it is let out, full, then thinning: the radius shrinks from the rim). */
 export function radiusAt(t, e = -1) {
     if (t < 0) return 0;
-    if (e >= 0) { const u = e / FOG.FADE; return u >= 1 ? 0 : FOG.R * (1 - u * u * 0.5); } // («стоп»: it thins away from the rim)
+    if (e >= 0) { const u = e / FOG.FADE; return u >= 1 ? 0 : radiusAt(t-e) * (1 - u * u * 0.5); } // («стоп»: it thins away from the rim)
     if (t < FOG.RELEASE) { const k = t / FOG.RELEASE; return FOG.R * (1 - (1 - k) * (1 - k)); }
     return FOG.R; // (never thins by itself)
 }
 /** How dense the fog is at `t` (1 full … 0 gone): the dome's opacity fades in the last seconds, the jet's front is thin. */
 export function densityAt(t, e = -1) {
     if (t < 0) return 0;
-    if (e >= 0) return Math.max(0, 1 - e / FOG.FADE);
+    if (e >= 0) return densityAt(t-e)*Math.max(0, 1 - e / FOG.FADE);
     if (t < FOG.RELEASE) return Math.min(1, 0.25 + t / 3);
     return 1;
 }

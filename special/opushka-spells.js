@@ -49,6 +49,8 @@ import { CardilonLook } from '../src/fx/CardilonLook.js';
 import { OpushkaDrawing } from './opushka-drawing.js';
 import { OpushkaFlourish } from './opushka-flourish.js';
 import { OpushkaWaterball } from './opushka-waterball.js';
+import { DarkFog } from '../src/game/DarkFog.js';
+import { FOG, insideFog } from '../src/game/DarkFogRules.js';
 import { FLOURISH } from '../src/game/Flourish.js';
 import { spellPhrase, afterCast, lateInSpeech, bodyNoise, soundTrust, ownVoiceEcho, TRUSTED_FAR } from '../src/audio/SpellPhrase.js';
 
@@ -66,6 +68,7 @@ export const SPELLS = {
     JoltMaxima: { ru: 'Джолт Максима', kind: 'bolt', speed: 13, color: 0xc4e4ff, core: 0xffffff, size: 0.05, hp: 9, push: 15, life: 2.2 },
     Sands: {ru:'Даст', kind:'bolt',speed:13,color:0xd2b48c,core:0xfff1cf,size:.041,slow:true},
     EarthDust: {ru:'Earth Veil',kind:'earthVeil'},
+    Caligo: {ru:'Caligo',kind:'darkFog'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
     AvadaKedavra: { ru: 'Авада Кедавра', kind: 'bolt', speed: 12, color: 0x1f8a2a, core: 0x9dff3a, size: 0.06, hp: DAMAGE.AvadaKedavra, pierce: true, life: 2.6 },
@@ -141,6 +144,14 @@ export class OpushkaSpells {
     init() {
         const { scene, U } = this.api;
         this.cardilonLook=new CardilonLook({scene});
+        const spells=this;
+        this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
+            get localId(){return spells._myId();},get isDeadLocal(){return !!spells.me.dead;},
+            remotes:this.api.remotes(),wandSide:()=> 'right',character:{
+                isArmRaised:()=>this.api.armRaised?.()!==false,
+                getHandWorldPosition:(_side,out)=>out.copy(this.aim(false).o),
+                getHandDirection:(_side,out)=>out.copy(this.aim(false).d),
+            }});
         this.waterball=new OpushkaWaterball({scene,waterAt:this.api.waterAt,grip:side=>this.waterGrip(side),
             trace:(a,b,r)=>this._worldHit(a,b,r,true),splash:(p,r,frozen)=>this.waterballSplash(p,r,frozen),
             impact:(drop,from)=>this.waterballImpact(drop,from),net:this.api.net,remotes:this.api.remotes,
@@ -231,7 +242,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Maxima'&&this.waterball?.state)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust')) return;
+        if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
         this.cast(spoken,spoken==='Waterball'&&/max|макс/i.test(command));
@@ -330,6 +341,7 @@ export class OpushkaSpells {
             this.api.hud('Рисуйте палочкой в воздухе · 12 секунд');
             return;
         }
+        if(name==='Caligo'){this.castCaligo(cost);return;}
         if(S.kind==='vacuum'&&this.douseSprays.has(this._myId()))return;
         let { o, d } = this.aim(name!=='WindMaxima'&&!S.lift&&!['gather','utility','light','impulse','vacuum','earthVeil'].includes(S.kind));
         if(S.kind==='earthVeil'){
@@ -737,6 +749,7 @@ export class OpushkaSpells {
             this.releaseLift();
             this.drawing?.stop();
             if(this.douseSprays.delete(this._myId()))this.api.net()?.send({t:'opvacuum-stop'},true);
+            if(this.darkFog?.stopMine())this.api.net()?.send({t:'opcaligo-stop'},true);
             for(const sh of this.shields)if(sh.by===this._myId())sh.dead=true;
             this._wandLampOff();
             return true;
@@ -756,6 +769,38 @@ export class OpushkaSpells {
         if(!this.flourish?.start(point))return false;
         this.api.net()?.send({t:'opflourish',p:point.toArray().map(r3)},true);
         return true;
+    }
+
+    castCaligo(cost) {
+        if(this.api.armRaised?.()===false){this.api.hud('Поднимите палочку и укажите, где должен лечь туман');return;}
+        const now=performance.now();
+        if(this._caligoAt!=null&&now-this._caligoAt<2500)return;
+        const {o,d}=this.aim(false), far=o.clone().addScaledVector(d,FOG.AIM_RANGE);
+        const hit=this._worldHit(o,far,0),point=hit?.p||o.clone().addScaledVector(d,40);
+        if(!hit)point.y=this.api.groundH(point.x,point.z);
+        const back=o.clone().sub(point),id=this._myId();
+        this.darkFog.fire(point,back,id);
+        this.api.net()?.send({t:'opcaligo',p:point.toArray().map(r3),back:back.toArray().map(r3)},true);
+        this._caligoAt=now;
+        if(!this.noHarm)this.mana-=cost;
+        this._succeeded('Caligo');
+        this.sound('gust',o,.68);
+        this.api.hud('Caligo · туман растёт 10 секунд («Стоп» рассеет его)');
+    }
+
+    caligoClue(id,point) {
+        const seen=this.darkFog?.aiPos(id,point);
+        if(seen===undefined||seen===point)return point;
+        return seen?new V3(seen.x,seen.y,seen.z):null;
+    }
+
+    stepCaligo(dt) {
+        const fog=this.darkFog, camera=this.api.camera.position;
+        for(const [id,remote] of this.api.remotes())if(remote.dead)fog.stopBy(id);
+        if(fog?.fogs.length||fog?.points?.visible)fog.update(dt);
+        const own=this._myId();
+        const underFog=fog?.fogs.some(f=>f.by!==own&&insideFog(f,camera.x,camera.y,camera.z));
+        this.caligoDarkness=(this.caligoDarkness||0)+(Number(!!underFog)-(this.caligoDarkness||0))*(1-Math.exp(-dt*3));
     }
 
     castWaterball(name,boost) {
@@ -961,7 +1006,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         this._spawn(m.n,o,d,m.from,m.id,false,Number.isFinite(m.reach)?clamp(m.reach,0,DUEL_RANGE.MAX*.52):undefined);
@@ -1167,6 +1212,7 @@ export class OpushkaSpells {
         if(this.fireWindRings.length)this.stepFireWindRings(dt);
         if(this.douseSprays.size)this.stepDouseSprays(dt);
         if(this.earthVeils.length)this.stepEarthVeils(dt);
+        if(this.darkFog?.fogs.length||this.darkFog?.points?.visible||this.caligoDarkness>.001)this.stepCaligo(dt);
         this.cardilonLook?.update(dt);
         if(!this.featherfall&&!this.waterWalk&&!this.followLight)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {

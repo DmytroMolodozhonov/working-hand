@@ -1375,7 +1375,9 @@ export class OpushkaVillage {
                 continue;
             }
             const target = person.alert && this.api.body(person.caster);
-            const enemy = target&&!this.api.hiddenByDust?.(pos,target)?target:null;
+            let enemy=target&&!this.api.hiddenByDust?.(pos,target)?target:null;
+            if(enemy&&this.api.caligoClue)enemy=this.api.caligoClue(person.caster,enemy);
+            const visible=enemy&&enemy===target;
             const distance = enemy ? enemy.distanceTo(pos) : Infinity;
             person.talking = Math.max(0, (person.talking || 0) - dt);
             const listening = !enemy && (person.talking > 0 || speaker === person.id)
@@ -1435,7 +1437,7 @@ export class OpushkaVillage {
                 person.faceYaw += Math.atan2(Math.sin(yaw - person.faceYaw), Math.cos(yaw - person.faceYaw)) * (1 - Math.exp(-dt * 5));
                 person.yaw = person.faceYaw + Math.PI;
             }
-            const casting = enemy && person.mage && distance > 2.5 && distance < 16 && person.castDelay <= 0 && person.mana >= 8;
+            const casting = visible && person.mage && distance > 2.5 && distance < 16 && person.castDelay <= 0 && person.mana >= 8;
             if (casting) {
                 const aim = enemy.clone().add(new V3(0, 1.08, 0)).sub(pos).add(new V3(0, -1.3, 0))
                     .normalize().applyAxisAngle(new V3(0, 1, 0), -person.faceYaw);
@@ -1445,9 +1447,9 @@ export class OpushkaVillage {
                 arm.f.copy(aim);
                 person.raise = 0.5;
             }
-            prepareSword(person,enemy,distance,dt);
+            prepareSword(person,visible?enemy:null,distance,dt);
             this.api.animate(rig, dt, vel.length(), person);
-            if(person.sword)swingSword(person,enemy,(...segment)=>this.trace(...segment),this.api.strike);
+            if(person.sword&&visible)swingSword(person,enemy,(...segment)=>this.trace(...segment),this.api.strike);
             if (casting) {
                 if (this.api.cast(person, enemy, 'Jolt')) { person.mana -= 8; person.castDelay = 2 + this.rand() * 1.5; }
                 else person.castDelay = 0.55;

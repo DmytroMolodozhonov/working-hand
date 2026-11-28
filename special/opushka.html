@@ -171,7 +171,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,
@@ -180,7 +180,7 @@ const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () 
   setTod: (k) => setTod(k), tod: () => todKey, hud: (t) => { if (t) gameNotify(t, 7000); } });
 window.__mpNet = mpNet;
 // (the battle spells — special/opushka-spells.js: the game's words, the wand in the fist; a blast dents this world's ground)
-const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() { return camera; }, get U() { return U; }, player: () => player, rig: () => charRig, charRoot: () => charRoot, wandHand:()=>wandHand, wandHeld:()=>inventory?.wandInHand()??true,reveal:()=>inspectHeld(false),ignite:()=>inspectHeld(true),
+const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() { return camera; }, get U() { return U; }, get renderer() { return renderer; }, player: () => player, rig: () => charRig, charRoot: () => charRoot, wandHand:()=>wandHand, wandHeld:()=>inventory?.wandInHand()??true,reveal:()=>inspectHeld(false),ignite:()=>inspectHeld(true),
   get pigs() { return pigs; }, village:()=>village, loot:()=>caveLoot, gather:(o,d)=>gatherSand(o,d), waterAt:(x,z)=>waterAt(x,z), groundH: (x, z) => groundH(x, z), solid: (x,y,z) => surfaceDensity(x,y,z), dent: (x, z, r, d, y) => dentGround(x, z, r, d, y), trees: () => treesNear(), rocks: () => rocksAll(),
   net: () => (mpNet.on ? mpNet.net : null), remotes: () => mpNet.remotes, audio: () => audio.ctx, playing: () => playing, armsLive: () => zns.live(), running: () => !!zns.raw?.isRunning, keysOff: () => AUTO, voiceSettings:zns.set,
   hud: (t) => spellHud(t), pain: (k) => painFlash(k), setLocked: (b) => { player.locked = b; }, nameOf: (id) => mpNet.net?.players.get(id)?.name || 'другой волшебник',
@@ -1401,10 +1401,10 @@ function buildPost(){
         vec2 q0=(vUv-uSun.xy)*vec2(uAspect,1.);float fall=1./(1.+dot(q0,q0)*3.);
         gl_FragColor=vec4(acc/uN*uSunCol*fall*uSun.z*1.6,1.);}`});
   post.fin=new THREE.ShaderMaterial({uniforms:{tScene:{value:null},tDepth:{value:null},tBloom:{value:null},tRays:{value:null},uProjInv:{value:new THREE.Matrix4()},uCamWorld:{value:new THREE.Matrix4()},
-      uCamPos:{value:new V3()},uDive:{value:0},uSunDir:U.uSunDirW,uFogAway:{value:new THREE.Color()},uFogSun:{value:new THREE.Color()},uSunCol:{value:new THREE.Color()},uFogD:{value:0.003},uFogFall:{value:0.02},uFogBase:{value:0},
+      uCamPos:{value:new V3()},uDive:{value:0},uCaligo:{value:0},uSunDir:U.uSunDirW,uFogAway:{value:new THREE.Color()},uFogSun:{value:new THREE.Color()},uSunCol:{value:new THREE.Color()},uFogD:{value:0.003},uFogFall:{value:0.02},uFogBase:{value:0},
       uExposure:{value:1},uTime:U.uTime,uRes:{value:new THREE.Vector2()},uGrade:{value:new V3(1,1,1)},uBloomAmt:{value:0.045}},vertexShader:VS,depthTest:false,depthWrite:false,
     fragmentShader:`uniform sampler2D tScene,tDepth,tBloom,tRays;uniform mat4 uProjInv,uCamWorld;uniform vec3 uCamPos,uSunDir,uFogAway,uFogSun,uSunCol,uGrade;
-      uniform float uFogD,uFogFall,uFogBase,uExposure,uTime,uBloomAmt,uDive;uniform vec2 uRes;varying vec2 vUv;
+      uniform float uFogD,uFogFall,uFogBase,uExposure,uTime,uBloomAmt,uDive,uCaligo;uniform vec2 uRes;varying vec2 vUv;
       float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
       vec3 aces(vec3 x){mat3 m1=mat3(0.59719,0.07600,0.02840,0.35458,0.90834,0.13383,0.04823,0.01566,0.83777);mat3 m2=mat3(1.60475,-0.10208,-0.00327,-0.53108,1.10813,-0.07276,-0.07367,-0.00605,1.07602);
         vec3 v=m1*x;vec3 a=v*(v+0.0245786)-0.000090537;vec3 b=v*(0.983729*v+0.4329510)+0.238081;return clamp(m2*(a/b),0.,1.);}
@@ -1424,6 +1424,8 @@ function buildPost(){
         col=mix(col,texture2D(tBloom,vUv).rgb,uBloomAmt);
         float waterFog=uDive*(1.-exp(-length(vp.xyz)*0.29));
         col=mix(col*mix(vec3(1.),vec3(.55,.84,.88),uDive*.7),vec3(.021,.093,.106),waterFog*.96);
+        float darkness=uCaligo*smoothstep(.3,4.5,length(vp.xyz));
+        col=mix(col,vec3(.004,.002,.009),darkness);
         col*=uExposure*uGrade;
         col=aces(col);
         float l=dot(col,vec3(0.2126,0.7152,0.0722));col=mix(vec3(l),col,1.06);
@@ -1463,6 +1465,7 @@ function renderFrame(){
   for(let i=post.bloom.length-1;i>0;i--){const s=post.bloom[i],d=post.bloom[i-1];post.up.uniforms.tSrc.value=s.texture;post.up.uniforms.uTexel.value.set(1/s.width,1/s.height);pass(post.up,d);}
   const f=post.fin.uniforms;f.tScene.value=post.rt.texture;f.tDepth.value=post.rt.depthTexture;f.tBloom.value=post.bloom[0].texture;f.tRays.value=post.raysRT.texture;
   f.uProjInv.value.copy(camera.projectionMatrixInverse);f.uCamWorld.value.copy(camera.matrixWorld);f.uCamPos.value.copy(camera.position);f.uDive.value=waterAt(camera.position.x,camera.position.z)?smooth(0.01,0.36,-camera.position.y):0;f.uRes.value.set(post.w,post.h);
+  f.uCaligo.value=spells.caligoDarkness||0;
   pass(post.fin,post.ldr);
   let display=post.ldr;
   if(airFx.prepare(camera,post.w,post.h)){
@@ -2573,7 +2576,7 @@ function makeTown(site,starter){
       }
       spells.sound('hit',knight.pos,.56,0xcdd6db);
     },
-    hiddenByDust:(from,to)=>spells.hiddenByEarthVeil(from,to),
+    hiddenByDust:(from,to)=>spells.hiddenByEarthVeil(from,to),caligoClue:(id,pos)=>spells.caligoClue(id,pos),
     mergeGeometries,fall:tipAvatar,stepLimp:(rig,dt,state)=>stepLimp(rig,bodyWorld,dt,state),
     recover:(rig,state)=>recoverLimp(rig,bodyWorld,state)},origin,site);
   if(starter&&!savedState)town.putTestGear(inventory);
