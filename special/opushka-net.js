@@ -214,6 +214,7 @@ export class OpushkaNet {
         if(m.t==='opstorm'){this.spells?.weather?.message(m,net);return;}
         if(m.t==='oplightning'){this.spells?.lightning?.message(m,net);return;}
         if(m.t==='opthunder'){this.spells?.thunderwave?.message(m,net);return;}
+        if(m.t==='opsunray'){this.spells?.sunRay?.message(m,net);return;}
         if(m.t==='optotal'){this.spells?.totalRuin?.message(m,net);return;}
         if(m.t==='oprubble'&&net.isClient&&m.from==='H'){this.api.receiveRubble?.(m.entries);return;}
         if(m.t==='opcircle'){this.spells?.circle?.message(m,net);return;}
