@@ -376,6 +376,7 @@ export class OpushkaNet {
             return;
         }
         if (m.t === 'died' && m.from !== net.localId) {
+            if(net.isHost)this.spells?.fireVortex?.playerDeath(m.from,m.by,m.death,m.cause);
             const who = this.net.players.get(m.from)?.name || 'Игрок', by = m.by === net.localId ? 'вы' : m.by ? this.net.players.get(m.by)?.name : null;
             this._say(by ? `☠️ ${who} пал${by === 'вы' ? ' от вашего заклинания' : ' — ' + by}` : `☠️ ${who} пал`);
         }

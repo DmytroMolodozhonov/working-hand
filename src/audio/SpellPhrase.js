@@ -185,7 +185,9 @@ export function spellPhrase(text, { final = true, match = matchSpell } = {}) {
     // where the spell's own words are: one of its ways of saying it — else the fewest words in a row that
     // still name it (then they must be its Russian name, or English)
     const info = {};
-    let span = saidAt(name, words, info), close = span ? 'said' : null;
+    const fullHellfire = name === 'Hellfire' && words.join(' ') === 'let the hellfire come';
+    let span = fullHellfire ? [0, words.length - 1] : saidAt(name, words, info);
+    let close = fullHellfire ? 'latin' : span ? 'said' : null;
     if (span) out.said = info.way; // (which way of saying it: {phrase, canonical})
     if (!span) {
         span = [0, words.length - 1];

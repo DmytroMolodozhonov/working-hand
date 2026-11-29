@@ -38,6 +38,17 @@ test('a phrase still being said casts only when it is the spell and nothing else
     assert.equal(spellPhrase('бомбардо там', { final: false }).ok, false);
 });
 
+test('the complete English Hellfire incantation is recognized as one phrase', () => {
+    for (const phrase of ['Let the Hellfire Come', 'Hellfire come', 'Да придёт адский огонь']) {
+        const result = spellPhrase(phrase);
+        assert.equal(result.name, 'Hellfire', phrase);
+        assert.equal(result.ok, true, phrase);
+    }
+    for (const phrase of ['Hellfire', 'Yesterday I said let the hellfire come']) {
+        assert.equal(spellPhrase(phrase).ok, false, phrase);
+    }
+});
+
 test('the journal line tells what was heard, which spell and why it did not work', () => {
     const line = formatEntry({ at: new Date(2026, 0, 1, 12, 3, 4), text: 'бомбардо', isFinal: true, meta: { native: true, sure: true, snr: 7, fit: 0.4 },
         spell: 'Бомбардо', ok: false, why: 'занято: вы держите «Левиоса» — сначала «стоп» (концентрация)' });

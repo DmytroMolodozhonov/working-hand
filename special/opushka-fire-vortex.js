@@ -1,8 +1,11 @@
 import { Vector3 } from 'three';
-import { HELLFIRE as H, HELLFIRE_LITE as L, blazeRadius, blazeReach, hellfireDrain, inBlaze, inRing, leftStrength, ringSize } from '../src/game/Hellfire.js';
+import { HELLFIRE as H, HELLFIRE_LITE as L, blazeRadius, blazeReach, hellfireBlock, hellfireDrain, inBlaze, inRing, leftStrength, ringSize } from '../src/game/Hellfire.js';
 import { SwingMeter } from '../src/game/WaterVortex.js';
 import { SPELL_COST } from '../src/game/SpellCosts.js';
 import { elementK } from '../src/game/HeroElement.js';
+import { addDark } from '../src/game/DarkMagic.js';
+import { HELL, HellLedger, hellKill } from '../src/game/HellKills.js';
+import { BURN } from '../src/game/Burning.js';
 
 const name=L.NAME, tau=Math.PI*2, up=new Vector3(0,1,0);
 const vector=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);
@@ -20,6 +23,8 @@ export class OpushkaFireVortex {
         this.clock=0;
         this.puff=0;
         this.number=0;
+        this.hellLedger=new HellLedger();
+        this.hellHits=new Map();
     }
 
     get mine() { return this.runs.get(this.spells._myId())||this.local; }
@@ -37,36 +42,39 @@ export class OpushkaFireVortex {
         return {p:g.p,d:g.d,relative,stretch,spread:other?g.p.distanceTo(other.p):null};
     }
 
-    cast() {
+    cast(spell=name) {
         const {spells:S,api}=this,net=api.net(),by=S._myId();
         if(this.mine||this.pending||S.waterVortex.mine||S.groundVortex.mine)return;
         if([...S.clashes.values()].some(c=>c.a.by===by||c.b.by===by))return;
-        const aim=this.grip();
-        if(!aim){api.hud('Поднимите палочку или свободную руку мага огня');return;}
-        const k=elementK(api.element(),name),cost=S.noHarm?0:SPELL_COST[name]*k;
-        if(S.mana<cost){api.hud('Для Fire Vortex нужно '+cost+' маны');return;}
+        const aim=this.grip(),full=spell===H.NAME;
+        if(!aim){api.hud(full?'Для Hellfire нужна палочка в руке':'Поднимите палочку или свободную руку мага огня');return;}
+        const gate=full?hellfireBlock({enabled:!S.noHarm,max:S.maxMana,mana:S.mana}):null;
+        if(gate==='max'){api.hud('Для Hellfire нужно не менее 250 ячеек маны');return;}
+        if(gate==='mana'){api.hud('Для Hellfire нужно 250 маны');return;}
+        const k=elementK(api.element(),spell),cost=S.noHarm?0:SPELL_COST[spell]*k;
+        if(S.mana<cost){api.hud(`Для ${full?'Hellfire':'Fire Vortex'} нужно ${cost} маны`);return;}
         S.mana-=cost;
         S.noteInvisibleAction(by);
         const id=++S._seq;
         if(net?.isClient){
-            this.pending={id,cost,k,until:this.clock+4};
-            this.sendAim('start',id,aim);
-        }else this.start(by,id,aim,k);
+            this.pending={id,cost,k,spell,until:this.clock+4};
+            this.sendAim('start',id,aim,spell);
+        }else this.start(by,id,aim,k,spell);
         api.hud('Огонь следует за рукой. Вращайте рукой, чтобы собрать кольцо');
     }
 
-    sendAim(mode,id,g) {
-        this.api.net()?.send({t:'opfirevortex',mode,id,p:pack(g.p),d:g.d.toArray(),
+    sendAim(mode,id,g,spell) {
+        this.api.net()?.send({t:'opfirevortex',mode,id,spell,p:pack(g.p),d:g.d.toArray(),
             hand:g.relative.toArray(),stretch:g.stretch,spread:g.spread});
     }
 
-    start(by,id,aim,k=1) {
+    start(by,id,aim,k=1,spell=name) {
         const body=this.spells._bodyOf(by);
         if(!body)return;
-        const run={by,id,aim,k,at:this.clock,heard:this.clock,body:body.clone(),center:aim.p.clone(),
+        const run={by,id,aim,k,spell,at:this.clock,heard:this.clock,body:body.clone(),center:aim.p.clone(),
             radius:.45,mix:0,rr:3,w:H.RING_W,h:H.RING_H,turns:0,circle:0,ringFor:0,angle:0,
             spin:1.5,meter:new SwingMeter(),doused:0,surge:0,tick:H.TICK,pushAt:0};
-        run.center.copy(this.aimAt(run,H.REACH_MIN*L.REACH));
+        run.center.copy(this.aimAt(run,H.REACH_MIN*(spell===name?L.REACH:1)));
         this.runs.set(by,run);
         if(by!==this.spells._myId())this.reply(by,{mode:'accepted',id});
         this.spells.flash(aim.p,0xffba62,2.2,.25);
@@ -126,8 +134,8 @@ export class OpushkaFireVortex {
             if(S._worldHit(point,p,0)&&point.y>p.y+.18)return false;
         }
         if([...this.left.values()].some(f=>tree!=null?f.tree===tree:f.center.distanceToSquared(p)<.64))return false;
-        const id=++this.number,r0=Math.min(1.30,run.radius*.66);
-        this.left.set(id,{id,by:run.by,tree,center:p,radius:r0,r0,at:this.clock,tick:H.TICK});
+        const id=++this.number,r0=run.spell===name?Math.min(1.30,run.radius*.66):run.radius*.85;
+        this.left.set(id,{id,by:run.by,spell:run.spell,tree,center:p,radius:r0,r0,at:this.clock,tick:H.TICK});
         if(this.left.size>H.LEFT_MAX)this.left.delete(this.left.keys().next().value);
         return true;
     }
@@ -150,7 +158,7 @@ export class OpushkaFireVortex {
         }
         run.body.copy(body);
         const old=run.center.clone(),aim=run.aim;
-        const reach=blazeReach(aim.stretch)*L.REACH;
+        const lite=run.spell===name,reach=blazeReach(aim.stretch)*(lite?L.REACH:1);
         const target=this.aimAt(run,reach);
         const move=target.sub(run.center).multiplyScalar(1-Math.exp(-H.FOLLOW*dt)).clampLength(0,H.SPEED*dt);
         const next=run.center.clone().add(move),barrier=S._worldHit(run.center,next,0);
@@ -177,7 +185,7 @@ export class OpushkaFireVortex {
             if(this.clock>=(run.steamAt??0)){run.steamAt=this.clock+.2;this.steam(run.center);}
             if(run.radius<H.R_MIN&&age>.6){this.finish(run,'water');return;}
         }else if(!run.doused){
-            run.radius+=(blazeRadius(age,aim.spread,true)-run.radius)*Math.min(1,dt*(age<.4?6:1.6));
+            run.radius+=(blazeRadius(age,aim.spread,lite)-run.radius)*Math.min(1,dt*(age<.4?6:1.6));
         }
         run.tick-=dt;
         if(run.tick<=0){run.tick+=H.TICK;this.burn(run,false);}
@@ -215,7 +223,7 @@ export class OpushkaFireVortex {
     burn(f,residual) {
         const {spells:S,api}=this,me=S._myId();
         const bodies=S._targets().concat(S.alive?.targets()||[],S.snowman?.targets()||[]);
-        const by=f.by;
+        const by=f.by,spell=f.spell,full=spell===H.NAME;
         let worked=!residual&&f.mix<.8&&f.wood&&f.radius>=H.R_MIN&&
             f.center.distanceToSquared(f.wood.p)<(f.radius+.3)**2&&this.leave(f,f.wood.p,f.wood.i);
         const canPush=!residual&&this.clock>=f.pushAt;
@@ -228,41 +236,74 @@ export class OpushkaFireVortex {
             if(!c)continue;
             const who=target.kind==='me'?me:target.id;
             const shield=S._shieldHit(c.from,target.c,by,true,false,sh=>sh.by===who);
-            const damage=L.DMG*(c.inside?H.CREATURE_DMG:H.HEAT_DMG*c.heat)*(shield?H.SHIELD:1)*
+            const damage=(full?1:L.DMG)*(c.inside?H.CREATURE_DMG:H.HEAT_DMG*c.heat)*(shield?H.SHIELD:1)*
                 (residual?leftStrength(this.clock-f.at):1);
             if(damage<=.025)continue;
             const dir=target.c.clone().sub(c.from).setY(0).normalize();
             const push=canPush&&(c.inside||c.heat>.5)?
-                (f.surge>0?H.SURGE_PUSH:H.PUSH)*c.heat*.55:0;
-            if(target.kind==='me')this.hurt(damage,dir,by,c.inside,push);
-            else if(target.kind==='friend')this.reply(target.id,{mode:'hurt',by,hp:damage,d:pack(dir),inside:c.inside,push});
+                (f.surge>0?H.SURGE_PUSH:H.PUSH)*c.heat*(full?1:.55):0;
+            if(target.kind==='me')this.hurt(spell,damage,dir,by,c.inside,push);
+            else if(target.kind==='friend'){
+                if(full){
+                    let hits=this.hellHits.get(target.id);
+                    if(!hits)this.hellHits.set(target.id,hits=new Map());
+                    hits.set(by,this.clock+HELL.WINDOW/1000+(c.inside?BURN.TIME:0));
+                }
+                this.reply(target.id,{mode:'hurt',spell,by,hp:damage,d:pack(dir),inside:c.inside,push});
+            }
             else if(target.npc){
                 api.village().hit(target.npc,damage,dir,by,{push,up:push>0?.7:0,hostile:true});
-                if(c.inside&&!S.burning.has(target.id??target.i))S.igniteBody(target,by);
+                if(target.npc.dead&&full)this.credit(by,'v',target.npc.id);
+                else if(c.inside)this.ignite(target,by,spell);
             }else if(target.pg){
                 const p=target.pg;p.hp=(p.hp??20)-damage;
                 if(p.hp<=0){p.dead=true;p.ko=1e9;p.state='ko';p.deadAt=performance.now();}
                 else{
                     if(push>0){p.vel.addScaledVector(dir,push);p.ko=Math.max(p.ko||0,.52);p.state='ko';}
-                    if(c.inside&&!S.burning.has(target.id??target.i))S.igniteBody(target,by);
+                    if(c.inside)this.ignite(target,by,spell);
                 }
-            }else if(target.undead)S.alive.hit(target.undead,'Inferno',damage);
-            else if(target.snowman)S.snowman.hit(target.snowman,'Inferno',damage,dir.multiplyScalar(push));
+            }else if(target.undead)S.alive.hit(target.undead,full?H.NAME:'Inferno',damage);
+            else if(target.snowman)S.snowman.hit(target.snowman,full?H.NAME:'Inferno',damage,dir.multiplyScalar(push));
             if(who!==by)worked=true;
         }
         if(worked&&!residual&&!f.worked){
             f.worked=true;
-            if(by===me)S._succeeded(name);
-            else this.reply(by,{mode:'award'});
+            if(by===me)S._succeeded(spell);
+            else this.reply(by,{mode:'award',spell});
         }
     }
 
-    hurt(damage,direction,by,inside,push) {
+    ignite(target,by,spell) {
+        const S=this.spells,current=S.burning.get(target.id??target.i??'me');
+        if(!current||spell===H.NAME&&(current.spell!==H.NAME||current.by!==by))S.igniteBody(target,by,spell);
+        else if(current.spell===spell&&current.by===by)current.time=BURN.TIME;
+    }
+
+    credit(by,kind,death) {
+        if(this.api.net()?.isClient)return;
+        hellKill(this.hellLedger,(owner,entry)=>{
+            if(owner===this.spells._myId())addDark(this.spells.dark,entry.dark,'kill');
+            else this.reply(owner,{mode:'dark',dark:entry.dark});
+        },by,kind,null,death);
+    }
+
+    playerDeath(who,by,death,source) {
+        const net=this.api.net();
+        if(net?.isClient||source!==H.NAME||who===by||typeof by!=='string'||!Number.isSafeInteger(death)||death<1)return;
+        if(who!==this.spells._myId()){
+            const until=this.hellHits.get(who)?.get(by);
+            if(until==null||this.clock>until)return;
+            this.hellHits.delete(who);
+        }
+        this.credit(by,'p',who+':'+death);
+    }
+
+    hurt(spell,damage,direction,by,inside,push) {
         const {spells:S,api}=this;
         if(S.me.dead||api.player().swimming)return;
         if(S.me.frozen>0){S.me.frozen=0;S.iceMine.visible=false;S.sound('ice',api.player().pos,.35);}
-        S.hurtMe(name,direction,by,{hp:damage,push,up:push?1.2:0});
-        if(inside&&!S.me.dead&&!S.burning.has('me'))S.igniteBody({kind:'me'},by);
+        S.hurtMe(spell,direction,by,{hp:damage,push,up:push?1.2:0,cause:spell});
+        if(inside&&!S.me.dead)this.ignite({kind:'me'},by,spell);
     }
 
     douse(hit,dt=0) {
@@ -295,7 +336,7 @@ export class OpushkaFireVortex {
         if(this.pending&&(!net?.isClient||this.clock>this.pending.until))this.refund();
         const run=this.mine;
         if(run){
-            const aim=this.grip(),drain=S.noHarm?0:hellfireDrain(dt)*L.DRAIN*run.k;
+            const aim=this.grip(),drain=S.noHarm?0:hellfireDrain(dt)*(run.spell===name?L.DRAIN:1)*run.k;
             if(S.me.dead||S.me.stun>0||S.me.frozen>0||!aim||!S.noHarm&&S.mana<=drain){
                 if(!S.noHarm&&S.mana<=drain)S.mana=0;
                 this.stop();
@@ -330,6 +371,10 @@ export class OpushkaFireVortex {
         }else for(const f of this.views.values()){
             f.center.lerp(f.to,1-Math.exp(-dt*13));
             f.angle+=f.spin*dt;
+        }
+        for(const [who,hits] of this.hellHits){
+            for(const [by,until] of hits)if(this.clock>until)hits.delete(by);
+            if(!hits.size)this.hellHits.delete(who);
         }
         this.puff+=dt;
         if(this.puff>=.043){
@@ -373,7 +418,7 @@ export class OpushkaFireVortex {
     reply(by,data) { this.api.net()?.sendTo(by,{t:'opfirevortex',from:'H',...data}); }
 
     snapshot() {
-        const active=[...this.runs.values()].map(f=>[f.by,pack(f.center),pack(f.body),f.radius,f.mix,f.rr,f.w,f.h,f.angle,f.spin]);
+        const active=[...this.runs.values()].map(f=>[f.by,pack(f.center),pack(f.body),f.radius,f.mix,f.rr,f.w,f.h,f.angle,f.spin,f.spell]);
         const left=[...this.left.values()].map(f=>[f.id,pack(f.center),f.radius]);
         return {t:'opfirevortex',from:'H',mode:'view',active,left};
     }
@@ -394,10 +439,10 @@ export class OpushkaFireVortex {
         this.views=new Map();
         for(const row of m.active.slice(0,8)){
             if(!Array.isArray(row))continue;
-            const [by,p,base,radius,mix,rr,w,h,angle,spin]=row;
+            const [by,p,base,radius,mix,rr,w,h,angle,spin,spell]=row;
             if(typeof by!=='string'||!vector(p)||!vector(base)||![radius,mix,rr,w,h,angle,spin].every(Number.isFinite))continue;
             const to=new Vector3(...p);
-            this.views.set(by,{by,to,center:before.get(by)?.center||to.clone(),body:new Vector3(...base),radius,mix,rr,w,h,angle,spin});
+            this.views.set(by,{by,spell:spell===H.NAME?H.NAME:name,to,center:before.get(by)?.center||to.clone(),body:new Vector3(...base),radius,mix,rr,w,h,angle,spin});
         }
         this.left.clear();
         for(const row of m.left.slice(0,H.LEFT_MAX))if(Array.isArray(row)&&Number.isSafeInteger(row[0])&&vector(row[1])&&Number.isFinite(row[2])){
@@ -417,7 +462,7 @@ export class OpushkaFireVortex {
                 stretch:clamp(m.stretch,0,1),spread:m.spread===null?null:clamp(m.spread,0,3)};
             if(aim.p.distanceToSquared(peer.P.pos)>16||aim.relative.lengthSq()>16)return;
             if(m.mode==='start'&&!run){
-                if(this.runs.size<8)this.start(m.from,m.id,aim);
+                if(this.runs.size<8&&(m.spell===name||m.spell===H.NAME))this.start(m.from,m.id,aim,1,m.spell);
                 else this.reply(m.from,{mode:'reject',id:m.id});
             }
             if(m.mode==='aim'&&run?.id===m.id)Object.assign(run,{aim,heard:this.clock});
@@ -426,16 +471,18 @@ export class OpushkaFireVortex {
         if(!net.isClient||m.from!=='H')return;
         if(m.mode==='view')this.see(m);
         if(m.mode==='steam'&&vector(m.p))this.steam(new Vector3(...m.p));
-        if(m.mode==='accepted'&&this.pending?.id===m.id){this.local={id:m.id,k:this.pending.k};this.pending=null;}
+        if(m.mode==='accepted'&&this.pending?.id===m.id){this.local={id:m.id,k:this.pending.k,spell:this.pending.spell};this.pending=null;}
         if(m.mode==='reject'&&this.pending?.id===m.id)this.refund();
         if(m.mode==='ended'&&this.local?.id===m.id){
+            const spell=this.local.spell===H.NAME?'Hellfire':'Fire Vortex';
             this.local=null;
-            if(m.why==='water')api.hud('Вода погасила Fire Vortex');
+            if(m.why==='water')api.hud(`Вода погасила ${spell}`);
         }
-        if(m.mode==='award')S._succeeded(name);
+        if(m.mode==='award'&&(m.spell===name||m.spell===H.NAME))S._succeeded(m.spell);
+        if(m.mode==='dark'&&m.dark===HELL.DARK)addDark(S.dark,m.dark,'kill');
         if(m.mode==='fallen'&&Number.isSafeInteger(m.tree)&&m.tree>=0&&vector(m.p))api.fell(m.tree,m.p[0],m.p[2],.25);
-        if(m.mode==='hurt'&&vector(m.d)&&Number.isFinite(m.hp)&&m.hp>0&&m.hp<=H.CREATURE_DMG&&
-           Number.isFinite(m.push)&&m.push>=0&&m.push<=H.SURGE_PUSH)this.hurt(m.hp,new Vector3(...m.d),m.by,m.inside===true,m.push);
+        if(m.mode==='hurt'&&(m.spell===name||m.spell===H.NAME)&&vector(m.d)&&Number.isFinite(m.hp)&&m.hp>0&&m.hp<=H.CREATURE_DMG&&
+           Number.isFinite(m.push)&&m.push>=0&&m.push<=H.SURGE_PUSH)this.hurt(m.spell,m.hp,new Vector3(...m.d),m.by,m.inside===true,m.push);
     }
 
     refund() {
@@ -449,5 +496,6 @@ export class OpushkaFireVortex {
         this.local=null;
         this.views.clear();
         this.left.clear();
+        this.hellHits.clear();
     }
 }

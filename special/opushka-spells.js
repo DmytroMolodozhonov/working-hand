@@ -185,6 +185,7 @@ export const SPELLS = {
     VortexBubble: {ru:'Bubble',kind:'vortexBubble'},
     IceShards: {ru:'Shards',kind:'iceShards'},
     FireVortex: {ru:'Fire Vortex',kind:'fireVortex'},
+    Hellfire: {ru:'Let the Hellfire Come',kind:'fireVortex'},
     ShardDuel: {ru:'Осколок льда',kind:'bolt',color:0xa9dcff,core:0xffffff,speed:26,size:.055,hp:DAMAGE.ShardDuel,push:3,toss:1,duelReach:true},
     GroundShield: {ru:'Shield',kind:'earthVortex'},
     Attack: {ru:'Атак',kind:'context'},
@@ -265,6 +266,7 @@ export class OpushkaSpells {
         this.clods = null;
         this.me = { hp: HERO.HP, stun: 0, frozen: 0, burn: 0, dead: 0, fall: 0, wandOut: null, knock: new V3() };
         this._seq = 0;
+        this._deathSeq = 0;
         this._blastI = 0;
         this.shake = 0;
         this.heard = '';
@@ -417,7 +419,7 @@ export class OpushkaSpells {
         if(spoken==='GroundShield'&&final&&!this.imperius?.busy&&this.massLevitation?.shield())return;
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -541,7 +543,7 @@ export class OpushkaSpells {
         }
         if(S?.kind==='fireVortex'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
-            else this.fireVortex.cast();
+            else this.fireVortex.cast(name);
             return;
         }
         if(name==='GroundShield'&&(this.groundVortex?.command('shield')||this.massLevitation?.shield()))return;
@@ -2858,13 +2860,13 @@ export class OpushkaSpells {
             Sm.spawn(_w.set(p.x + Math.cos(a) * r, p.y + rnd(0.2, 1.2), p.z + Math.sin(a) * r), _v.set(Math.cos(a) * rnd(1, 4), rnd(0.3, 1.6), Math.sin(a) * rnd(1, 4)), Math.random() < 0.5 ? 0x6e5a44 : 0x857058, rnd(0.8, 1.6) * (maxi ? 1.5 : 1), rnd(5, maxi ? 12 : 8), { drag: 0.7, grav: -0.05, alpha: 0.55, grow: 0.5, delay: rnd(0.05, 0.6) }); }
     }
 
-    igniteBody(target,by) {
+    igniteBody(target,by,spell=null) {
         const subject=target.npc||target.pg||this.api.player();
         const status=target.kind==='me'?this.me:subject;
         if(status.dead||status.frozen>0||subject.profile?.fireImmune||subject.fireImmune||subject.swimming)return false;
         const key=target.id??target.i??'me';
         const current=this.burning.get(key);
-        this.burning.set(key,{target,subject,by,time:BURN.TIME,tick:current?.tick??BURN.TICK,visual:0});
+        this.burning.set(key,{target,subject,by,spell,time:BURN.TIME,tick:current?.tick??BURN.TICK,visual:0});
         if(target.npc)this.api.village().hit(subject,0,new V3(),by,{hostile:true});
         if(target.kind==='me')this.api.hud('Вы горите');
         this.flash(subject.pos,0xff8c23,.9,.16);
@@ -2907,8 +2909,11 @@ export class OpushkaSpells {
             }
             if((fire.tick-=dt)>0)continue;
             fire.tick+=BURN.TICK;
-            if(target.kind==='me')this._damage(BURN.DMG,by);
-            else if(target.npc)this.api.village().hit(subject,BURN.DMG,new V3(),by);
+            if(target.kind==='me')this._damage(BURN.DMG,by,null,1,fire.spell);
+            else if(target.npc){
+                this.api.village().hit(subject,BURN.DMG,new V3(),by);
+                if(subject.dead&&fire.spell==='Hellfire')this.fireVortex.credit(by,'v',subject.id);
+            }
             else if(target.pg){
                 subject.hp=(subject.hp??PIG_HP)-BURN.DMG;
                 if(subject.hp<=0){subject.dead=true;subject.ko=1e9;subject.state='ko';subject.deadAt=performance.now();}
@@ -3015,7 +3020,7 @@ export class OpushkaSpells {
         if (!anchored && push > 0) { P.vel.x += dir.x * push; P.vel.z += dir.z * push; P.vy = Math.max(P.vy, up); P.grounded = false; }
         if(S.kind==='liquidation'&&!this.noHarm&&this.api.liquidateHeld?.(!!S.max)==='wand')this._wandLampOff();
         if(name==='Pilbidrio'){this.pilbidrio.hitPlayer(hp,by);return;}
-        if (hp > 0) this._damage(hp, by);
+        if (hp > 0) this._damage(hp,by,null,1,o?.cause);
         if (me.dead || !anchored && (o?.stun || S.stun || push >= 4.5)) {
             if (!me.dead) me.stun = Math.max(me.stun, o?.stun || (S.kind==='wave' ? S.stun : push >= 4.5 ? 2.4 : S.stun || 0));
             this._fall(P, dir, push || (me.dead ? 2.1 : 1.4));
@@ -3035,7 +3040,7 @@ export class OpushkaSpells {
         return {maxMana:this.maxMana,firstSpells:[...this.successes],dark,learned};
     }
 
-    _damage(hp, by, name=null, share=1) {
+    _damage(hp, by, name=null, share=1, cause=null) {
         if(name){
             hp*=this.godsShield.hit(name,null,share,true);
             if(hp<=0)return;
@@ -3059,7 +3064,9 @@ export class OpushkaSpells {
             this.dark.onDeath();
             this.api.restoreLearning?.([]);
             this.mana=this.maxMana=MANA.BASE;this.successes.clear();
-            this.api.net()?.send({ t: 'died', by }, true);
+            const death=++this._deathSeq;
+            this.fireVortex?.playerDeath(this._myId(),by,death,cause);
+            this.api.net()?.send({t:'died',by,death,cause:cause==='Hellfire'?cause:undefined},true);
         }
     }
 
