@@ -397,3 +397,31 @@ test('Pilbidrio carries the former mana only into the victim’s bones at the le
     pilbidrio.hitPlayer(80, 'opponent');
     assert.equal(pilbidrio.bones.size, 1);
 });
+
+test('Die pierces an ordinary shield and drains mana only during its beam clash', () => {
+    const spells = Object.create(OpushkaSpells.prototype);
+    spells.api = { net: () => null };
+    spells.mana = 1200;
+    spells.noHarm = false;
+    spells.shields = [{ by: 'rival', sphere: true, pos: new Vector3(1, 0, 0) }];
+    const a = new Vector3(0, 0, 0), b = new Vector3(3, 0, 0);
+    assert.equal(spells._shieldHit(a, b, 'me', true, true), null);
+    const divine = { by: 'rival', gods: true, sphere: true, pos: new Vector3(2, 0, 0) };
+    spells.shields.push(divine);
+    assert.equal(spells._shieldHit(a, b, 'me', true, true).sh, divine);
+
+    const rival = { by: 'rival', spell: 'Die' }, mine = { by: 'me', spell: 'Die' };
+    spells.clashes = new Map([['clash', {
+        a: mine, b: rival, p: 0.5, time: 0, lostA: 0, lostB: 0, aim: new Vector3(), point: new Vector3(),
+    }]]);
+    spells._beamHand = side => ({
+        point: side === mine ? a : b,
+        dir: side === mine ? new Vector3(1, 0, 0) : new Vector3(-1, 0, 0),
+    });
+    spells._worldHit = () => null;
+    spells._setBeam = () => {};
+    spells.glow = { spawn: () => {} };
+    for (let i = 0; i < 10; i++) spells._stepClashes(0.1);
+    assert.ok(Math.abs(spells.mana - 1189) < 0.0001);
+    assert.equal(spells.clashes.size, 1);
+});

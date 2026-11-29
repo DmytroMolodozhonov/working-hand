@@ -47,6 +47,7 @@ import { OpushkaHelios } from './opushka-helios.js';
 import { OpushkaElectrum } from './opushka-electrum.js';
 import { OpushkaAxis } from './opushka-axis.js';
 import { OpushkaPilbidrio } from './opushka-pilbidrio.js';
+import { OpushkaDie } from './opushka-die.js';
 import { OpushkaGodsShield } from './opushka-gods-shield.js';
 import { PGODS } from '../src/game/ProtectionGods.js';
 import { overgrownPush, overgrownRange } from '../src/game/Overgrown.js';
@@ -102,6 +103,7 @@ export const SPELLS = {
     BombardoMaxima: { ru: 'Бомбардо Максима', kind: 'orb', speed: 15, grav: 1.9, life: 3.2, color: 0xff2a00, core: 0xffffff, size: 0.2, power: 3 },
     Electrum: {ru:'Электром',kind:'bolt',speed:26,color:0x5fc8ff,core:0xffffff,size:.04,hp:STRONG.Electrum.hit,range:STRONG.Electrum.reach},
     Pilbidrio: {ru:'Пилбидрио',kind:'bolt',speed:20,range:DUEL.RANGE_PILBIDRIO,color:0xfff1b0,core:0xffffff,size:.07,hp:STRONG.Pilbidrio.dmg},
+    Die: {ru:'Дай',kind:'bolt',speed:16,range:DUEL.RANGE_DIE,color:0x3a0060,core:0x08020d,size:.085,pierce:true},
     Kidarius: {ru:'Кидариус',kind:'bolt',speed:32,color:0xffd24a,core:0xffffff,size:.09,hp:STRONG.Kidarius.dmg,life:2.5},
     Jolt: { ru: 'Джолт', kind: 'bolt', speed: 13, color: 0xa9d6ff, core: 0xeaf6ff, size: 0.035, hp: 3, push: 7, life: 2.2 },
     JoltMaxima: { ru: 'Джолт Максима', kind: 'bolt', speed: 13, color: 0xc4e4ff, core: 0xffffff, size: 0.05, hp: 9, push: 15, life: 2.2 },
@@ -245,6 +247,7 @@ export class OpushkaSpells {
         this.electrum=new OpushkaElectrum(this);
         this.axis=new OpushkaAxis(this);
         this.pilbidrio=new OpushkaPilbidrio(this);
+        this.die=new OpushkaDie(this,this.pilbidrio.fx);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -347,7 +350,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -1334,7 +1337,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(name==='Kidarius'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis'].includes(SPELLS[name].kind))return false;
+        if(name==='Kidarius'||name==='Die'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1350,7 +1353,7 @@ export class OpushkaSpells {
         if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
-        if((SPELLS[m.n].kind==='overgrown'||m.n==='Kidarius'||m.n==='Electrum'||m.n==='Pilbidrio')&&this.api.net()?.isHost){
+        if((SPELLS[m.n].kind==='overgrown'||m.n==='Kidarius'||m.n==='Electrum'||m.n==='Pilbidrio'||m.n==='Die')&&this.api.net()?.isHost){
             const from=this._bodyOf(m.from);
             if(!from||from.distanceToSquared(o)>3.5**2||d.lengthSq()<.9)return;
         }
@@ -1403,7 +1406,8 @@ export class OpushkaSpells {
         if(extra){b.extra=extra;b.extraStreak=this._makeBeam(SPELLS[extra].color,SPELLS[extra].core);}
         this.bolts.push(b);
         this._castFx(b);
-        this.sound(name==='Electrum'?'fxElectrum':name==='Kidarius'?'fxKidarius':name==='Pilbidrio'?'fxPilbidrio':name === 'BombardoMaxima' ? 'castMax' : S.incendiary?'fireball':S.slow?'dust':S.kind === 'orb' ? 'cast' : name === 'AvadaKedavra' ? 'avada' : name.startsWith('Ice') ? 'ice' : name.startsWith('Jolt') ? 'jolt' : 'bolt', o, S.kind === 'orb' ? 1 : 0.8, S.color);
+        if(name==='Die')this.die.scare(o,by);
+        this.sound(name==='Electrum'?'fxElectrum':name==='Kidarius'?'fxKidarius':name==='Pilbidrio'?'fxPilbidrio':name==='Die'?'fxDie':name === 'BombardoMaxima' ? 'castMax' : S.incendiary?'fireball':S.slow?'dust':S.kind === 'orb' ? 'cast' : name === 'AvadaKedavra' ? 'avada' : name.startsWith('Ice') ? 'ice' : name.startsWith('Jolt') ? 'jolt' : 'bolt', o, S.kind === 'orb' ? 1 : 0.8, S.color);
     }
 
     castGust(name,origin,direction,caster,mine) {
@@ -1724,10 +1728,10 @@ export class OpushkaSpells {
     }
 
     /** Does a charge on its way from a to b meet a shield (not its own caster's)? → the shield */
-    _shieldHit(a, b, by, exactDisc=false) {
+    _shieldHit(a, b, by, exactDisc=false, godsOnly=false) {
         let nearest=null;
         for (const sh of this.shields) {
-            if (sh.dead||sh.by===by||sh.gods&&!sh.sphere&&_v.copy(a).sub(sh.pos).dot(sh.dir)<=0) continue;
+            if (sh.dead||sh.by===by||godsOnly&&!sh.gods||sh.gods&&!sh.sphere&&_v.copy(a).sub(sh.pos).dot(sh.dir)<=0) continue;
             const r = sh.sphere ? 1.15 : 0.75;
             let t;
             if(exactDisc&&!sh.sphere){
@@ -1787,7 +1791,7 @@ export class OpushkaSpells {
         if(hadGods||this.shields.some(sh=>sh.gods))this.godsShield.update(dt);
         const heldLightning=!!this.electrum.mine;
         this.electrum.update(dt);
-        if(!heldLightning&&!hadGods&&!this.featherfall&&!this.waterWalk&&!this.followLight&&!this.drawdown?.mine&&!this.helios?.on&&!wasInvisible)this.mana=Math.min(this.maxMana,this.mana+dt);
+        if(!heldLightning&&!this.die?.fighting()&&!hadGods&&!this.featherfall&&!this.waterWalk&&!this.followLight&&!this.drawdown?.mine&&!this.helios?.on&&!wasInvisible)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {
             sh.t += dt; this._placeShield(sh); sh.mesh.material.uniforms.uTime.value = this.api.U.uTime.value;
             const fade = Math.min(1, sh.t * 6) * (1 - clamp((sh.t - sh.life + 0.6) / 0.6, 0, 1));
@@ -1906,10 +1910,10 @@ export class OpushkaSpells {
         if (b.name.startsWith('Ice') && Math.random() < 0.7) G.spawn(b.p, _v.set(rnd(-0.3, 0.3), rnd(-0.5, 0), rnd(-0.3, 0.3)), 0xffffff, 0.012, 0.6, { drag: 1, grav: 0.8 });
         if (maxi && b.age < 0.45) for (let i = 0; i < 5; i++) G.spawn(b.hand, _v.copy(b.dir).multiplyScalar(rnd(5, 10)).add(_w.set(rnd(-2, 2), rnd(-2, 2), rnd(-2, 2))), Math.random() < 0.4 ? 0xffffff : 0xffa030, rnd(0.03, 0.06), rnd(0.15, 0.3), { drag: 3 });
         const dissolves=S.kind==='liquidation';
-        const precise=b.name==='Kidarius'||b.name==='Electrum'||b.name==='Pilbidrio';
+        const precise=b.name==='Kidarius'||b.name==='Electrum'||b.name==='Pilbidrio'||b.name==='Die';
         if (b.age < 0.06 && !dissolves && !precise) return;
         // what it meets on the way a → b.p: a shield, a body, a tree or a rock, the ground
-        const sh = this._shieldHit(a,b.p,b.by,precise);
+        const sh = this._shieldHit(a,b.p,b.by,precise,b.name==='Die');
         if (sh&&!dissolves&&!precise) { this._onShield(b, a.lerp(b.p, sh.t), sh.sh); return; }
         let hit = null, ht = 2;
         for (const t of this._targets()) {
@@ -2067,6 +2071,7 @@ export class OpushkaSpells {
         const remote = mine ? null : this.api.remotes().get(side.by);
         const resident=mine||remote?null:this.api.village?.()?.people.find(p=>p.id===side.by&&!p.dead);
         const body = this._bodyOf(side.by), rig = mine ? this.api.rig() : remote?.rig||resident?.rig;
+        if(side.spell==='Die'&&(mine?!this.noHarm&&this.mana<=0:remote?.st&512))return null;
         if (!body || (mine ? this.me.dead || this.api.wandHeld?.() === false : remote?.dead || (remote?.st & 20))) return null;
         const wand = rig?.fingers?.[rig?.activeHand]?.wand;
         if(resident&&(!wand?.visible||resident.down>0))return null;
@@ -2083,6 +2088,8 @@ export class OpushkaSpells {
     _stepClashes(dt) {
         const net = this.api.net();
         for (const [id, c] of this.clashes) {
+            const mine=c.a.by===this._myId()?c.a:c.b.by===this._myId()?c.b:null;
+            if(mine?.spell==='Die'&&!this.noHarm)this.mana=Math.max(0,this.mana-(DUEL.CLASH_FATIGUE+STRONG.Die.drain)*dt);
             c.time += dt;
             const a = this._beamHand(c.a), b = this._beamHand(c.b);
             if (!net || net.isHost) {
@@ -2199,12 +2206,15 @@ export class OpushkaSpells {
             }
             return;
         }
-        if(b.name==='Pilbidrio'){
+        if(b.name==='Pilbidrio'||b.name==='Die'){
             sh.mesh.material.uniforms.uHit.value.copy(p);
             sh.mesh.material.uniforms.uHitT.value=this.api.U.uTime.value;
             this.sound('block',p,.8);
             const net=this.api.net();
-            if(!net?.isClient&&sh.by===this._myId())this.pilbidrio.shieldHit(sh,b.dir,b.by);
+            if(!net?.isClient&&sh.by===this._myId()){
+                if(b.name==='Die')this.die.shieldHit(sh,b.dir,b.by);
+                else this.pilbidrio.shieldHit(sh,b.dir,b.by);
+            }
             else if(net?.isHost&&this.api.remotes().has(sh.by)){
                 net.sendTo(sh.by,{t:'opimpact',from:'H',who:sh.by,by:b.by,spell:b.name,dir:b.dir.toArray(),shield:sh.gods?true:sh.castId});
             }
@@ -2394,6 +2404,10 @@ export class OpushkaSpells {
         }
         this.sound('hit', p, 0.8, S.color);
         const net = this.api.net();
+        if(b.name==='Die'&&(t.kind==='resident'||t.kind==='pig')){
+            this.die.hitLiving(t,b.dir,b.by,b.id);
+            return;
+        }
         if(b.name==='Pilbidrio'&&(t.kind==='resident'||t.kind==='pig')){
             this.pilbidrio.hitLiving(t,b.dir,b.by);
             return;
@@ -2699,6 +2713,7 @@ export class OpushkaSpells {
         if(S.incendiary){this.igniteBody({kind:'me'},by);return;}
         const sphere = this.shields.find((s) => s.by === this._myId() && s.sphere && !s.dead);
         if (sphere && !S.pierce && !o && !clash) return;
+        if(name==='Die'){this.die.hitPlayer(by);return;}
         if(S.confuse){this.applyAccentric({kind:'me'},by);return;}
         let hp = o ? o.hp : S.hp || 0, push = o ? o.push : S.push || 0, up = o ? o.up : S.toss || 0;
         if (S.stun) {
@@ -2825,7 +2840,7 @@ export class OpushkaSpells {
     }
 
     /** What my state is for the others (in my pose): fallen, frozen, the wand out, dead. */
-    stateBits() { const m = this.me; return (m.fall > 0.5 ? 1 : 0) | (m.frozen > 0 ? 2 : 0) | (m.wandOut ? 4 : 0) | (m.dead ? 8 : 0) | (this.api.wandHeld?.() === false && !m.wandOut ? 16 : 0) | (this.api.wandHand?.() === 'L' ? 32 : 0) | (this.invisible&&!m.dead ? 64 : 0) | (this.api.wandOwned?.()===false?128:0) | (m.burst?256:0); }
+    stateBits() { const m = this.me; return (m.fall > 0.5 ? 1 : 0) | (m.frozen > 0 ? 2 : 0) | (m.wandOut ? 4 : 0) | (m.dead ? 8 : 0) | (this.api.wandHeld?.() === false && !m.wandOut ? 16 : 0) | (this.api.wandHand?.() === 'L' ? 32 : 0) | (this.invisible&&!m.dead ? 64 : 0) | (this.api.wandOwned?.()===false?128:0) | (m.burst?256:0) | (this.mana<=0&&!this.noHarm?512:0); }
 
     // ----------------------------------------------------------------------------------------------- the pigs (the host decides)
     _pigHit(i, name, dir, k) {
@@ -2918,7 +2933,7 @@ export class OpushkaSpells {
             thud: mk(1.6, (d, n) => { let y = 0; for (let i = 0; i < n; i++) { const t = i / sr; y += (noise() - y) * 0.03; d[i] = (y * 3 + Math.sin(2 * Math.PI * (55 - 20 * t) * t) * 1.2) * Math.exp(-t * 3.5) + (Math.random() < 0.01 * Math.exp(-t * 2) ? noise() * 0.4 : 0); } }),
             shatter: mk(0.9, (d, n) => { for (let i = 0; i < n; i++) { const t = i / sr; d[i] = (Math.random() < 0.05 * Math.exp(-t * 4) ? noise() : 0) + Math.sin(2 * Math.PI * 3520 * t) * 0.1 * Math.exp(-t * 7); } }),
         };
-        for(const kind of ['fxKidarius','fxKidariusBlast','fxElectrum','loopElectrum','fxAxis','fxAxisTurn','fxPilbidrio'])this.prepareSpellSound(C,kind);
+        for(const kind of ['fxKidarius','fxKidariusBlast','fxElectrum','loopElectrum','fxAxis','fxAxisTurn','fxPilbidrio','fxDie'])this.prepareSpellSound(C,kind);
     }
 
     prepareSpellSound(C,kind) {

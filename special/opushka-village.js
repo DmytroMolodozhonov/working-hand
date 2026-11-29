@@ -1531,17 +1531,21 @@ export class OpushkaVillage {
                 this.api.animate(rig, dt, 0, person);
                 continue;
             }
-            const target = person.alert && this.api.body(person.caster);
+            const panic=person.diePanic;
+            if(panic&&(panic.time-=dt)<=0)person.diePanic=null;
+            const afraid=person.diePanic;
+            const target = !afraid&&person.alert&&this.api.body(person.caster);
             let enemy=target&&!this.api.hiddenByDust?.(pos,target)?target:null;
             if(enemy&&this.api.combatClue)enemy=this.api.combatClue(person.caster,enemy,profile.role==='king');
             const visible=enemy&&enemy===target;
             const distance = enemy ? enemy.distanceTo(pos) : Infinity;
             person.talking = Math.max(0, (person.talking || 0) - dt);
-            const listening = !enemy && (person.talking > 0 || speaker === person.id)
+            const listening = !afraid&&!enemy && (person.talking > 0 || speaker === person.id)
                 && pos.distanceToSquared(player.pos) < ATT.TALK ** 2;
-            const fetching=this.fetchWand(person,dt);
-            const walk=fetching||(enemy||person.follow||listening?new V3():this.routeWalk(person,dt));
-            if (!fetching&&enemy) {
+            const fetching=!afraid&&this.fetchWand(person,dt);
+            const walk=fetching||(afraid||enemy||person.follow||listening?new V3():this.routeWalk(person,dt));
+            if(afraid)walk.copy(pos).sub(afraid.origin).setY(0).normalize();
+            else if (!fetching&&enemy) {
                 walk.copy(enemy).sub(pos).setY(0).normalize();
                 if(person.sword)swordFootwork(person,distance,walk);
                 else if (profile.role === 'resident' || person.stall || distance < 3) walk.negate();
@@ -1555,7 +1559,7 @@ export class OpushkaVillage {
             }
             const stamina=Math.max(.75,Math.min(1.19,Math.sqrt(75/person.mass)));
             if(person.accT>0)walk.applyAxisAngle(vertical,Math.sin(person.accT*3.8)*1.04*accentricK(STRONG.Accentric.time-person.accT));
-            const speed = (enemy||fetching ? 3.25 : 1.04)*stamina*slowFactor(person);
+            const speed = (afraid||enemy||fetching ? 3.25 : 1.04)*stamina*slowFactor(person);
             const goal = vel.clone().lerp(walk.multiplyScalar(speed), 1 - Math.exp(-dt * 4*stamina));
             if (person.hurt <= 0) vel.copy(goal);
             else vel.multiplyScalar(Math.exp(-dt * 2.6));
@@ -1822,6 +1826,21 @@ export class OpushkaSettlements {
         const alarms=new Set();
         for(const town of this.active)for(const id of town.blast(p,power,radius,visited,caster))alarms.add(id);
         return alarms;
+    }
+
+    annihilateGear(npc) {
+        const inv=npc.town.inventory,rig=npc.rig;
+        if(!inv)return;
+        if(isGodGift(rig.wandItem))this.disarm(npc);
+        else npc.town.hideWand(npc);
+        inv.scatterArmor((npc.armor||[]).filter(isGodGift),npc.pos);
+        npc.armor=[];
+        if(npc.sword){
+            npc.sword.model.removeFromParent();
+            disposeModel(npc.sword.model);
+            rig.fingers.R.grip=null;
+            npc.sword=null;
+        }
     }
 
     ruinSamples(p,radius) {

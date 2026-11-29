@@ -22,8 +22,8 @@ export class OpushkaPilbidrio {
         this.fx=new StrongMagic({fx:{
             lightFlash:(p,color,size,life)=>spells.flash(p,color,size*.4,life),
             spark:(p,color,size,v,life)=>spells.glow.spawn(p,v,color,size*.26,life,{grav:2,drag:1.3}),
-            debris:{spawn:(x,y,z,vx,vy,vz,color,size,life)=>spells.smoke.spawn(
-                new Vector3(x,y,z),new Vector3(vx,vy,vz),color,size*.48,life,{grav:9.8,solid:true})},
+            debris:{spawn:(x,y,z,vx,vy,vz,color,size,life,{gravity=9.8}={})=>spells.smoke.spawn(
+                new Vector3(x,y,z),new Vector3(vx,vy,vz),color,size*.48,life,{grav:gravity,solid:true})},
         }});
     }
 

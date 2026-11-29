@@ -314,6 +314,7 @@ export class OpushkaNet {
         if(net.isHost&&m.t==='opwhirl-finish'&&m.from){this.spells?.whirl?.resolve(m.from,m);return;}
         if(net.isClient&&m.from==='H'&&m.t==='opwhirl'){this.spells?.whirl?.receive(m);return;}
         if (net.isClient && m.from === 'H' && m.t === 'opclash') { this.spells?.netClash(m); return; }
+        if(m.t==='opdie'){this.spells?.die?.message(m,net);return;}
         if(m.t==='oppilbidrio'){this.spells?.pilbidrio?.message(m,net);return;}
         if(m.t==='opelectrum'){this.spells?.electrum?.message(m,net);return;}
         if(m.t==='opshield-shatter'&&m.from&&typeof m.id==='string'){
@@ -323,9 +324,10 @@ export class OpushkaNet {
         }
         if (net.isClient && m.from === 'H' && m.t === 'opimpact' && m.who === net.localId && Array.isArray(m.dir) && m.dir.every(Number.isFinite)) {
             const direction=new this.api.THREE.Vector3(...m.dir);
-            if(['Kidarius','Pilbidrio'].includes(m.spell)&&m.shield){
+            if(['Kidarius','Pilbidrio','Die'].includes(m.spell)&&m.shield){
                 const shield=this.spells?.shields.find(s=>!s.dead&&s.by===net.localId&&(m.shield===true?s.gods:!s.gods&&s.castId===m.shield));
                 if(m.spell==='Kidarius')this.spells?.kidariusHit(direction,m.by,shield);
+                else if(m.spell==='Die')this.spells?.die?.shieldHit(shield,direction,m.by);
                 else this.spells?.pilbidrio?.shieldHit(shield,direction,m.by);
             }else this.spells?.hurtMe(m.spell,direction,m.by);
             return;
