@@ -350,14 +350,14 @@ export class OpushkaBreakthrough {
         return best;
     }
 
-    blast(p,radius) {
+    blast(p,radius,block) {
         const net=this.api.net();
         if(net?.isClient)return;
         const remove=this.boxes(p.x-radius,p.x+radius,p.z-radius,p.z+radius)
-            .filter(c=>(p.x-c.x)**2+(p.y-c.y-.5)**2+(p.z-c.z)**2<radius**2);
+            .filter(c=>(p.x-c.x)**2+(p.y-c.y-.5)**2+(p.z-c.z)**2<radius**2&&!block?.(c.x,c.y+.5,c.z));
         if(!remove.length)return;
         const unsupported=new Set(remove);
-        for(const c of remove)for(const above of this.bins.get(c.x+':'+c.z)||[])if(above.y>c.y)unsupported.add(above);
+        for(const c of remove)for(const above of this.bins.get(c.x+':'+c.z)||[])if(above.y>c.y&&!block?.(above.x,above.y+.5,above.z))unsupported.add(above);
         for(const c of unsupported){
             this.remove(c);
             this.debris(c,p);

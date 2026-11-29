@@ -70,6 +70,8 @@ import { OpushkaWaterPart } from './opushka-water-part.js';
 import { OpushkaWaterStorm } from './opushka-water-storm.js';
 import { OpushkaBridge } from './opushka-bridge.js';
 import { OpushkaHouse } from './opushka-house.js';
+import { OpushkaHouseWards } from './opushka-house-wards.js';
+import { inWard } from '../src/game/HouseWards.js';
 import { OpushkaGroundVortex } from './opushka-ground-vortex.js';
 import { OpushkaSnowman } from './opushka-snowman.js';
 import { SoundManager } from '../src/audio/SoundManager.js';
@@ -199,6 +201,7 @@ export const SPELLS = {
     CreateBridge: {ru:'Create a Bridge',kind:'context'},
     CreateHouse: {ru:'Create a House',kind:'context'},
     ImproveHouse: {ru:'Improve a House',kind:'context'},
+    ProtectionHouse: {ru:'Protection House',kind:'context'},
     ShardDuel: {ru:'Осколок льда',kind:'bolt',color:0xa9dcff,core:0xffffff,speed:26,size:.055,hp:DAMAGE.ShardDuel,push:3,toss:1,duelReach:true},
     GroundShield: {ru:'Shield',kind:'earthVortex'},
     Attack: {ru:'Атак',kind:'context'},
@@ -334,6 +337,7 @@ export class OpushkaSpells {
         this.waterPart=new OpushkaWaterPart(this);
         this.bridge=new OpushkaBridge(this);
         this.house=new OpushkaHouse(this);
+        this.wards=new OpushkaHouseWards(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -437,7 +441,7 @@ export class OpushkaSpells {
         if(spoken==='GroundShield'&&final&&!this.imperius?.busy&&this.massLevitation?.shield())return;
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima','CreateBridge','CreateHouse','ImproveHouse'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima','CreateBridge','CreateHouse','ImproveHouse','ProtectionHouse'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -635,6 +639,11 @@ export class OpushkaSpells {
         if(name==='CreateHouse'||name==='ImproveHouse'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите '+S.ru+' со свитка');
             else this.house.cast(name);
+            return;
+        }
+        if(name==='ProtectionHouse'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала прочитайте книгу защиты');
+            else if(this.wards.cast(name)){this.noteInvisibleAction(this._myId());this._succeeded(name);}
             return;
         }
         if(name==='Maxima'){this.castMaxima();return;}
@@ -1214,6 +1223,7 @@ export class OpushkaSpells {
             this.iceShards?.command('stop');
             this.fireVortex?.stop();
             this.waterPart?.stop();
+            this.wards?.fix();
             this.godsShield?.stop();
             this.helios?.stop();
             this.sunRay?.cancel();
@@ -2055,6 +2065,7 @@ export class OpushkaSpells {
         this.bridge?.update(dt);
         const heldHouse=!!this.house?.job?.local;
         this.house?.update(dt);
+        this.wards?.update(dt);
         this.airBubble?.update(dt);
         this.waves?.update(dt);
         this.weather?.update(dt);
@@ -2088,7 +2099,7 @@ export class OpushkaSpells {
         if(hadGods||this.shields.some(sh=>sh.gods))this.godsShield.update(dt);
         const heldLightning=!!this.electrum.mine;
         this.electrum.update(dt);
-        if(!heldHouse&&!heldLightning&&!this.die?.fighting()&&!hadGods&&!this.featherfall&&!this.waterWalk&&!this.followLight&&!this.drawdown?.mine&&!this.helios?.on&&!this.visibleGodi?.on&&!wasInvisible&&!hadServants&&!this.brainrot?.mine&&!hadImperius&&!this.imperius?.mine&&!hadAlive&&!this.alive?.mine&&!hadMassLift&&!this.massLevitation?.mine&&!this.airVortex?.active&&!hadGroundVortex&&!hadWaterVortex&&!hadWaterPart&&!hadWaterStorm&&!hadShards&&!hadFireVortex)this.mana=Math.min(this.maxMana,this.mana+dt);
+        if(!heldHouse&&!this.wards?.setting?.aimed&&!heldLightning&&!this.die?.fighting()&&!hadGods&&!this.featherfall&&!this.waterWalk&&!this.followLight&&!this.drawdown?.mine&&!this.helios?.on&&!this.visibleGodi?.on&&!wasInvisible&&!hadServants&&!this.brainrot?.mine&&!hadImperius&&!this.imperius?.mine&&!hadAlive&&!this.alive?.mine&&!hadMassLift&&!this.massLevitation?.mine&&!this.airVortex?.active&&!hadGroundVortex&&!hadWaterVortex&&!hadWaterPart&&!hadWaterStorm&&!hadShards&&!hadFireVortex)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {
             sh.t += dt; this._placeShield(sh); sh.mesh.material.uniforms.uTime.value = this.api.U.uTime.value;
             const fade = Math.min(1, sh.t * 6) * (1 - clamp((sh.t - sh.life + 0.6) / 0.6, 0, 1));
@@ -2464,7 +2475,7 @@ export class OpushkaSpells {
     }
 
     /** The trees' trunks, the rocks, the ground between a and b → {t, p, kind, n} */
-    _worldHit(a, b, rad, hitWater = false, exceptLift = null) {
+    _worldHit(a, b, rad, hitWater = false, exceptLift = null, ignoreWard = false) {
         let best = null;
         const building = this.api.village?.()?.trace(a, b, rad), wall=this.breakthrough?.trace(a,b,rad);
         let house=building&&(!wall||building.t<wall.t)?building:wall;
@@ -2515,7 +2526,11 @@ export class OpushkaSpells {
         }
         const carried=this.massLevitation?.runs.size&&this.massLevitation.trace(a,b,rad,exceptLift);
         if(carried&&(!best||carried.t<best.t))best=carried;
-        return house && (!best || house.t < best.t) ? house : best;
+        if(house&&(!best||house.t<best.t))best=house;
+        const barrier=!ignoreWard&&this.wards?.list.size?this.wards.hitSegment(a,b):null;
+        if(!barrier||best&&best.t<=barrier.s)return best;
+        const p=a.clone().lerp(b,barrier.s),c=barrier.w.c,n=new V3(p.x-c.x,p.y-c.y,p.z-c.z).normalize();
+        return {kind:'ward',t:barrier.s,p,n,ward:barrier.w};
     }
 
     _onShield(b, p, sh) {
@@ -2671,6 +2686,18 @@ export class OpushkaSpells {
     }
 
     _onWorld(b, w) {
+        if(w.kind==='ward'){
+            this.wards.flash(w.ward,w.p);
+            if(b.S.power)this._explode(b,w.p.clone().addScaledVector(w.n,.16),1,false);
+            else{
+                if(b.name==='Electrum')this.electrum.wardContact(b,w.ward);
+                else this.wards.chargeHit(w.ward,w.p,b.name,b.by);
+                b.p.copy(w.p);
+                this._fizzle(b);
+                this.sound('block',w.p,.48);
+            }
+            return;
+        }
         if(w.kind==='swarmWall')this.massLevitation?.absorb(w.mass,w.p,b.name);
         if(b.name==='Kidarius'){b.done=true;this.kidariusBurst(w.p);return;}
         spellLog(`${b.name} → ${w.kind} на ${b.age.toFixed(2)} с, ${w.p.distanceTo(b.hand).toFixed(1)} м`);
@@ -2809,7 +2836,12 @@ export class OpushkaSpells {
         const maxi = b.name === 'BombardoMaxima', S = b.S, pw = S.power;
         const R = BLAST.R * Math.sqrt(pw);
         if(b.mine)this._succeeded(b.name);
-        this.api.loot?.()?.blast(p,R,b.by);
+        const wards=this.wards;
+        const enclosed=wards?.list.size?[...wards.list.values()].filter(w=>!inWard(w,p)&&
+            Math.hypot(p.x-w.c.x,p.y-w.c.y,p.z-w.c.z)<w.r+R+2):[];
+        const block=enclosed.length?(x,y,z)=>enclosed.some(w=>(x-w.c.x)**2+(y-w.c.y)**2+(z-w.c.z)**2<w.r*w.r):null;
+        if(enclosed.length)wards.struck(p,R,b.name,b.by);
+        this.api.loot?.()?.blast(p,R,b.by,block);
         this.alive?.burst(p,R,b.name,(maxi?40:18)*soft);
         this.snowman?.burst(p,R,b.name,(maxi?40:18)*soft);
         this.cauldrons?.blast(p,R*soft);
@@ -2818,8 +2850,8 @@ export class OpushkaSpells {
             if(target.c.distanceToSquared(p)<(R+1.6)**2&&this.breakthrough.trace(p,target.c,0))
                 cover.add(target.id??target.pg??this._myId());
         }
-        this.breakthrough?.blast(p,R*soft);
-        this.bridge?.blast(p,R*soft,5.5*pw*soft);
+        this.breakthrough?.blast(p,R*soft,block);
+        this.bridge?.blast(p,R*soft,5.5*pw*soft,block);
         this.waterball?.shatter(p,R*soft);
         const G = this.glow, Sm = this.smoke;
         if (water) this.waterBurst(p, R, soft);
@@ -2843,7 +2875,7 @@ export class OpushkaSpells {
                 // (the author 23.11: «слабый в плане разрушения… при взаимодействии с землёй»): a real crater — bare earth thrown out, a rim of it
                 const Rc = (maxi ? BLAST.CRATER_MAX : BLAST.CRATER) * soft, depth = (maxi ? BLAST.DEPTH_MAX : BLAST.DEPTH) * soft;
                 const k = clamp(1 - (p.y - g) / (R * 0.7), 0.3, 1); // (an orb going off above the ground digs less)
-                this.api.dent(p.x, p.z, Rc * k, depth * k, p.y);
+                this.api.dent(p.x,p.z,Rc*k,depth*k,p.y,block);
                 this._scorch(p.x, p.z, R, pw, Rc * k);
                 this.clods.burst(p, maxi ? 160 : 80, Rc);
                 this._earthFountain(p, Rc * k, maxi);
@@ -2854,6 +2886,7 @@ export class OpushkaSpells {
             const near = this.api.trees().filter((t) => !t.fell).map((t) => ({ t, d: Math.hypot(t.x - p.x, t.z - p.z) })).filter((o) => o.d < reachT).sort((a, b) => a.d - b.d);
             for (const { t, d } of near) {
                 if (felled >= maxT) break;
+                if(block?.(t.x,t.y+.4,t.z))continue;
                 const k = 1 - d / reachT, h = ((t.i * 2654435761) >>> 0) / 4294967296; // (the same trees fall on every computer)
                 if (d < R * 0.6 || h < k * 1.4) { if (this.api.fell(t.i, p.x, p.z, k * soft)) felled++; }
             }
@@ -2867,9 +2900,9 @@ export class OpushkaSpells {
         const reach = R + 1.6;
         const village = this.api.village?.();
         if (village) {
-            const alarm = water ? new Set() : village.blast(p, 2.4 * pw * soft, R);
+            const alarm=water?new Set():village.blast(p,2.4*pw*soft,R,null,b.by,block);
             for (const npc of village.people) {
-                if(cover.has(npc.id))continue;
+                if(cover.has(npc.id)||block?.(npc.pos.x,npc.pos.y+.75,npc.pos.z))continue;
                 const d = npc.pos.clone().add(new V3(0, 0.9, 0)).distanceTo(p);
                 if (d < reach || alarm.has(npc.home.id)) {
                     const force = Math.max(0, 1 - d / reach);
@@ -2880,12 +2913,12 @@ export class OpushkaSpells {
                 }
             }
         }
-        if (dMe < reach && !this.me.dead && !cover.has(this._myId())) {
+        if (dMe < reach && !this.me.dead && !cover.has(this._myId())&&!block?.(P.pos.x,P.pos.y+.75,P.pos.z)) {
             const k = 1 - dMe / reach, shielded = this.shields.some((s) => s.by === this._myId() && (s.sphere || _w.copy(p).sub(s.pos).dot(s.dir) > 0));
             const dir = _w.set(P.pos.x - p.x, 0, P.pos.z - p.z).normalize();
             this.hurtMe(b.name, dir, b.by, { hp: BLAST.PEAK * pw * k * soft * (shielded ? 0.25 : 1), push: (9 + 9 * pw) * k * soft * (shielded ? 0.3 : 1), up: (5 + 2 * pw) * k * soft });
         }
-        this.api.pigs.forEach((pg, i) => { const d = pg.pos.distanceTo(p); if (!cover.has(pg)&&d < reach * 1.3) this._pigHit(i, b.name, _w.copy(pg.pos).sub(p).normalize().clone(), 1 - d / (reach * 1.3)); });
+        this.api.pigs.forEach((pg, i) => { const d = pg.pos.distanceTo(p); if (!cover.has(pg)&&d < reach * 1.3&&!block?.(pg.pos.x,pg.pos.y+.35,pg.pos.z)) this._pigHit(i, b.name, _w.copy(pg.pos).sub(p).normalize().clone(), 1 - d / (reach * 1.3)); });
     }
 
     waterBurst(p, radius, strength = 1) {

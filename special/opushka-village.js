@@ -1232,10 +1232,10 @@ export class OpushkaVillage {
         return base;
     }
 
-    blast(point, force, radius, visited, caster) {
+    blast(point, force, radius, visited, caster, block) {
         const alarm = new Set();
         for (const part of this.candidates(point.x-radius,point.x+radius,point.z-radius,point.z+radius)) {
-            if (part.broken||visited?.has(part)) continue;
+            if(part.broken||visited?.has(part)||block?.(part.mesh.position.x,part.mesh.position.y,part.mesh.position.z))continue;
             const shape=part.wallUnit&&part.footprint;
             let distance=part.bounds.distanceToPoint(point);
             if(shape){
@@ -1986,9 +1986,9 @@ export class OpushkaSettlements {
         npc.armor=[];
     }
 
-    blast(p,power,radius,visited,caster) {
+    blast(p,power,radius,visited,caster,block) {
         const alarms=new Set();
-        for(const town of this.active)for(const id of town.blast(p,power,radius,visited,caster))alarms.add(id);
+        for(const town of this.active)for(const id of town.blast(p,power,radius,visited,caster,block))alarms.add(id);
         return alarms;
     }
 

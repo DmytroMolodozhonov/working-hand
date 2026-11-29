@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import { STRONG } from '../src/game/StrongSpells.js';
+import { WARD } from '../src/game/HouseWards.js';
 
 const E=STRONG.Electrum, reach=E.reach, cone=Math.cos(E.cone);
 const blue=0x6cd8ff, white=0xf3ffff;
@@ -33,6 +34,15 @@ export class OpushkaElectrum {
         this.add(data);
         net?.send({t:'opelectrum',...data});
         this.apply(this.links.get(b.by),E.hit,shield,true);
+    }
+
+    wardContact(b,ward) {
+        const net=this.api.net();
+        if(net?.isClient||typeof b.id!=='string')return;
+        this.end(b.by);
+        const data={mode:'begin',id:b.id,by:b.by,kind:'ward',who:ward.id,d:b.dir.toArray()};
+        this.add(data);
+        net?.send({t:'opelectrum',...data});
     }
 
     add({by,id,kind,who,d}){
@@ -71,7 +81,7 @@ export class OpushkaElectrum {
         }
         if(m.from!=='H')return;
         if(m.mode==='begin'&&typeof m.by==='string'&&typeof m.id==='string'&&validVec(m.d)&&
-            (m.kind==='pig'?Number.isInteger(m.who)&&this.api.pigs[m.who]:['npc','player'].includes(m.kind)&&typeof m.who==='string')){
+            (m.kind==='pig'?Number.isInteger(m.who)&&this.api.pigs[m.who]:['npc','player','ward'].includes(m.kind)&&typeof m.who==='string')){
             this.end(m.by);
             this.add(m);
         }
@@ -87,6 +97,10 @@ export class OpushkaElectrum {
             if(link.who===me)return S.me.dead?null:{pos:this.api.player().pos};
             const remote=this.api.remotes().get(link.who);
             return remote&&!remote.dead?{pos:remote.P.pos}:null;
+        }
+        if(link.kind==='ward'){
+            const ward=S.wards?.list.get(link.who);
+            return ward?{pos:ward.c,ward}:null;
         }
         if(link.kind==='pig'){
             const pig=this.api.pigs[link.who];
@@ -112,9 +126,16 @@ export class OpushkaElectrum {
             const origin=mine?hand.o:hand.point,dir=mine?hand.d:link.sampled?link.dir:hand.dir;
             const end=this.position.copy(target.pos);
             end.y+=target.pig?.sc!=null?.45*(target.pig.sc||1):.95;
-            const toward=this.direction.subVectors(end,origin),distance=toward.length();
-            const wall=S._worldHit(origin,end,0,true);
-            const aimed=distance<reach&&distance>.02&&toward.multiplyScalar(1/distance).dot(dir)>cone&&!wall;
+            let wall,aimed;
+            if(target.ward){
+                const hit=S._worldHit(origin,this.contactPoint.copy(origin).addScaledVector(dir,reach),0,true);
+                aimed=hit?.ward===target.ward;
+                wall=aimed?hit:S._worldHit(origin,end,0,true);
+            }else{
+                const toward=this.direction.subVectors(end,origin),distance=toward.length();
+                wall=S._worldHit(origin,end,0,true);
+                aimed=distance<reach&&distance>.02&&toward.multiplyScalar(1/distance).dot(dir)>cone&&!wall;
+            }
             if(mine){
                 if(!S.noHarm&&S.mana<E.drain*dt){S.mana=0;this.end(me,true);this.api.hud('Мана кончилась — молния погасла');continue;}
                 if(!S.noHarm)S.mana-=E.drain*dt;
@@ -134,7 +155,8 @@ export class OpushkaElectrum {
             link.time+=dt;
             while(link.time+1e-8>=E.tick){
                 link.time=Math.max(0,link.time-E.tick);
-                this.apply(link,E.dps*E.tick,shield?.sh,false,dir);
+                if(target.ward)S.wards.electrumTick(link.who,WARD.ELEC_DPS*E.tick,link.by,wall.p);
+                else this.apply(link,E.dps*E.tick,shield?.sh,false,dir);
             }
         }
     }

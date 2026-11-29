@@ -276,14 +276,14 @@ export class OpushkaBridge {
         return null;
     }
 
-    blast(p,radius,force) {
+    blast(p,radius,force,block) {
         if(this.api.net()?.isClient||!this.cells.size)return;
         const gone=[],changed=[];
         for(let x=Math.ceil(p.x-radius-half);x<=p.x+radius+half;x++)for(let z=Math.ceil(p.z-radius-half);z<=p.z+radius+half;z++){
             const list=this.bins.get(x+':'+z);
             for(const c of list||[]){
                 const distance=Math.hypot(x-p.x,c.y+.35-p.y,z-p.z);
-                if(distance>=radius)continue;
+                if(distance>=radius||block?.(x,c.y+.35,z))continue;
                 c.hp-=force*(1-distance/radius);
                 if(c.hp<=0){this.remove(c);gone.push(c.key);this.fragment(c,p);}
                 else changed.push(pack(c));
@@ -291,6 +291,7 @@ export class OpushkaBridge {
         }
         if(gone.length&&!this.jobs.length){
             for(const c of this.unsupported()){
+                if(block?.(c.x,c.y+.35,c.z))continue;
                 this.remove(c);gone.push(c.key);this.fragment(c,p,true);
             }
         }

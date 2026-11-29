@@ -6,6 +6,8 @@ import { INSP } from '../src/game/Inspirius.js';
 import { crystalCluster, CRYSTAL } from '../src/game/ManaCrystals.js';
 import { OPUSHKA_SEED } from './opushka-world.js';
 
+import { WARD_ID, bookSpells } from '../src/game/BookBirds.js';
+
 const V3 = THREE.Vector3;
 const SCALE = 1.45;
 const OPEN_DISTANCE = 2.5;
@@ -160,6 +162,10 @@ export class OpushkaCaveLoot {
         loot.push({ kind:'coins',count:5+Math.floor(rand()*296) });
         // Until sheep are available in Opushka, cave stores supply wool for magic homes.
         if(rand()<.24)loot.push({kind:'wool',count:3+Math.floor(rand()*3)});
+        if(rand()<.22){
+            const id=WARD_ID+(hashString(record.id)>>>0)%900000;
+            loot.push({kind:'book',id,spells:bookSpells(id),ward:true});
+        }
         freshScrolls(loot,rand,this.api.knowsScroll);
         loot.forEach((it,i)=>{it.uid='cave:'+record.id+':'+i;});
         return loot;
@@ -215,10 +221,10 @@ export class OpushkaCaveLoot {
         this.publishTaken(c.id,net?.localId||'me');
     }
 
-    blast(p, radius, by) {
+    blast(p,radius,by,block) {
         if (this.api.net()?.isClient) return;
         for (const c of this.clusters.values()) {
-            if (this.taken.has(c.id) || c.point.distanceToSquared(p) > radius ** 2) continue;
+            if(this.taken.has(c.id)||c.point.distanceToSquared(p)>radius**2||block?.(c.point.x,c.point.y,c.point.z))continue;
             this.publishTaken(c.id,by);
         }
     }

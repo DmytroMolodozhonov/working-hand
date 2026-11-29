@@ -190,7 +190,7 @@ export function flap(model, t, amp) {
 }
 
 // ------------------------------------------------------------ page art
-function drawPage(spell, side) {
+export function drawPage(spell, side) {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 360;
     const x = c.getContext('2d');
