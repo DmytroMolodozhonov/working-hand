@@ -175,11 +175,12 @@ import { ScrollReading } from '../src/game/ScrollReading.js';
 import { SoundManager } from '../src/audio/SoundManager.js';
 import { OpushkaFlight } from './opushka-flight.js';
 import { caveGeometry, terrainIndex, waterGeometry } from './opushka-mesh.js';
+import { axisPresetPhase, axisSun } from './opushka-axis.js';
 const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -202,6 +203,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   airGust:(...args)=>airFx.gust(...args),blowItems:push=>inventory?.blowLoose(push),
   fallResident:(state,dir,force)=>tipAvatar(state.rig,state,dir,force),liftFloor:(x,z,y)=>bodyWorld.floor(x,z,y),
   flourishFloor,breathHud,skyOpen:point=>stormCeiling(point)==null,stormCeiling,stormTint,stormWindow,sunDirection:()=>sunDir,heliosLight:applyHeliosLight,
+  axisPhase:()=>axisPhase??baseAxisPhase(todKey),setAxisPhase,savedAxisPhase:()=>axisPhase,
   invisibleAppearance:()=>[charRoot,charCustom?.wrap,inventory?.held.L?.model,inventory?.held.R?.model],
   knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
@@ -972,13 +974,27 @@ const TOD={
   mist:  {el:5.5,az:112,turb:9,ray:2.6,mie:0.01,g:0.9,sunI:4.6,fogD:0.022,fogFall:0.055,fogBase:-2,exp:1.15,cover:0.62,env:0.85,wind:0.18,rays:1.6,grade:[1.0,0.99,0.97]},
 };
 let T=TOD[todKey]||TOD.golden;
+const axisPresets=Object.fromEntries(Object.entries(TOD).map(([name,preset])=>[name,axisPresetPhase(preset.el,name==='golden')]));
+const baseAxisPhase=name=>axisPresets[name]??axisPresets.golden;
+let axisPhase=null,axisNight=0;
+const presetSun=new V3(),moonTint=new THREE.Color(.44,.57,.93),nightFog=new THREE.Color(.031,.052,.106);
+const presetFog={away:new THREE.Color(),sun:new THREE.Color(),zen:new THREE.Color()};
 
-function sunColorFor(elDeg){const el=Math.max(elDeg,0.5)*Math.PI/180;const am=1/(Math.sin(el)+0.15*Math.pow(elDeg+3.885,-1.253));
+function sunColorFor(elDeg){const el=Math.max(elDeg,0.5)*Math.PI/180;const am=1/(Math.sin(el)+0.15*Math.pow(Math.max(elDeg,0.5)+3.885,-1.253));
   const b=[0.021,0.048,0.112];return new THREE.Color(Math.exp(-b[0]*am*1.1),Math.exp(-b[1]*am*1.1),Math.exp(-b[2]*am*1.1));}
 
 const skyScene=new THREE.Scene();
 function buildSky(){
-  sky=new Sky();sky.scale.setScalar(8000);skyScene.add(sky);
+  sky=new Sky();
+  sky.material.uniforms.uAxisNight={value:0};
+  sky.material.fragmentShader=sky.material.fragmentShader
+    .replace('varying vec3 vWorldPosition;', 'varying vec3 vWorldPosition; uniform float uAxisNight;')
+    .replace('gl_FragColor = vec4( retColor, 1.0 );',`
+      vec3 cell=floor(normalize(vWorldPosition-cameraPosition)*415.0);
+      float star=fract(sin(dot(cell,vec3(127.1,311.7,74.7)))*43758.5453);
+      vec3 night=vec3(.014,.026,.071)+smoothstep(.997,1.,star)*smoothstep(0.,.35,direction.y)*.58;
+      gl_FragColor=vec4(mix(retColor,night,uAxisNight),1.0);`);
+  sky.scale.setScalar(8000);skyScene.add(sky);
   const cg=new THREE.SphereGeometry(7000,48,24,0,Math.PI*2,0,Math.PI*0.5);
   cloudMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,transparent:true,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
     uniforms:{uTime:U.uTime,uSunDir:{value:new V3()},uSunCol:{value:new THREE.Color()},uAmb:{value:new THREE.Color()},uCover:{value:0.55},
@@ -1058,6 +1074,7 @@ function applyHeliosLight(light){
   clouds.uAmb.value.copy(FOG.zen).lerp(FOG.away,.6).multiplyScalar(1-.32*stormStrength).lerp(heliosFog,k);
   const skyLight=sky.material.uniforms;
   skyLight.sunPosition.value.copy(lightDir);
+  skyLight.uAxisNight.value=axisNight*(1-k);
   skyLight.turbidity.value=lerp(T.turb,TOD.noon.turb,k);
   skyLight.rayleigh.value=lerp(T.ray,TOD.noon.ray,k);
   if(post){
@@ -1075,7 +1092,11 @@ function applyHeliosLight(light){
   }
 }
 function applyTOD(){
-  const el=T.el*Math.PI/180,az=T.az*Math.PI/180;sunDir.set(Math.cos(el)*Math.sin(az),Math.sin(el),Math.cos(el)*Math.cos(az)).normalize();
+  const preset=TOD[todKey]||TOD.golden;
+  T=preset;
+  const el=T.el*Math.PI/180,az=T.az*Math.PI/180;
+  presetSun.set(Math.cos(el)*Math.sin(az),Math.sin(el),Math.cos(el)*Math.cos(az)).normalize();
+  sunDir.copy(presetSun);sky.material.uniforms.uAxisNight.value=0;axisNight=0;
   const su=sky.material.uniforms;su.turbidity.value=T.turb;su.rayleigh.value=T.ray;su.mieCoefficient.value=T.mie;su.mieDirectionalG.value=T.g;su.sunPosition.value.copy(sunDir);
   lightDir.copy(sunDir);U.uSunDirW.value.copy(sunDir);
   const sc=ordinarySun.copy(sunColorFor(T.el));sun.color.copy(sc);sun.intensity=T.sunI;
@@ -1096,7 +1117,46 @@ function applyTOD(){
   if(post){post.fin.uniforms.uFogD.value=T.fogD;post.fin.uniforms.uFogFall.value=T.fogFall;post.fin.uniforms.uFogBase.value=T.fogBase;post.fin.uniforms.uExposure.value=T.exp;
     post.fin.uniforms.uFogAway.value.copy(FOG.away);post.fin.uniforms.uFogSun.value.copy(FOG.sun);post.fin.uniforms.uSunCol.value.copy(sc);post.fin.uniforms.uGrade.value.fromArray(T.grade);post.rays.uniforms.uSunCol.value.copy(sc).multiplyScalar(T.rays);}
   if(impMat){impMat.uniforms.uSunCol.value.copy(sc).multiplyScalar(T.sunI/Math.PI);impMat.uniforms.uAmb.value.copy(FOG.ambient).multiplyScalar(T.env*0.95);}
+  for(const name of ['away','sun','zen'])presetFog[name].copy(FOG[name]);
   if(stormStrength)stormTint(stormStrength);
+  if(axisPhase!==null)drawAxisPhase();
+}
+
+function setAxisPhase(phase){
+  axisPhase=phase;
+  if(sky&&cloudMat)drawAxisPhase();
+}
+function drawAxisPhase(){
+  const preset=TOD[todKey]||TOD.golden;
+  axisSun(axisPhase,baseAxisPhase(todKey),presetSun,sunDir);
+  const y=sunDir.y;
+  axisNight=THREE.MathUtils.smoothstep(-y,.01,.32);
+  const dawn=THREE.MathUtils.smoothstep(y,presetSun.y,.94);
+  const el=THREE.MathUtils.radToDeg(Math.asin(y));
+  T={...preset,turb:lerp(preset.turb,3.2,dawn),ray:lerp(preset.ray,1,dawn),
+      sunI:lerp(lerp(preset.sunI,7,dawn),.07,axisNight),env:lerp(preset.env,.065,axisNight),
+      rays:preset.rays*(1-axisNight),exp:lerp(preset.exp,.76,axisNight)};
+  ordinarySun.copy(sunColorFor(el)).lerp(moonTint,axisNight);
+  sun.color.copy(ordinarySun);sun.intensity=T.sunI;
+  scene.environmentIntensity=T.env;
+  for(const name of ['away','sun','zen'])FOG[name].copy(presetFog[name]).lerp(nightFog,axisNight);
+  FOG.ambient.copy(FOG.zen).lerp(FOG.away,.5);
+  lightDir.copy(sunDir);U.uSunDirW.value.copy(sunDir);
+  const skyLight=sky.material.uniforms;
+  skyLight.sunPosition.value.copy(sunDir);
+  skyLight.turbidity.value=T.turb;skyLight.rayleigh.value=T.ray;
+  skyLight.uAxisNight.value=axisNight;
+  cloudMat.uniforms.uSunDir.value.copy(sunDir);
+  stormTint(stormStrength);
+  if(post){
+    const uni=post.fin.uniforms;
+    uni.uFogAway.value.copy(FOG.away);uni.uFogSun.value.copy(FOG.sun);uni.uSunCol.value.copy(sun.color);
+    uni.uExposure.value=T.exp;post.rays.uniforms.uSunCol.value.copy(sun.color).multiplyScalar(T.rays);
+  }
+  if(impMat){
+    impMat.uniforms.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity/Math.PI);
+    impMat.uniforms.uAmb.value.copy(FOG.ambient).multiplyScalar(T.env*.95);
+  }
 }
 
 /* ---------- terrain ---------- */
@@ -3366,7 +3426,12 @@ setSeg('qual',qKey);setSeg('tod',todKey);
 let dynScale=1;
 document.querySelectorAll('#qual button').forEach(b=>b.onclick=()=>{qKey=b.dataset.v;Q=PRESETS[qKey];setSeg('qual',qKey);if(started)applyQuality();});
 document.querySelectorAll('#tod button').forEach(b=>b.onclick=()=>setTod(b.dataset.v));
-function setTod(k){todKey=k;T=TOD[k];setSeg('tod',k);if(started)applyTOD();mpNet.todChanged(k);}
+function setTod(k){
+  if(!Object.hasOwn(TOD,k)||spells.axis?.turning)return;
+  axisPhase=null;todKey=k;T=TOD[k];setSeg('tod',k);
+  if(started)applyTOD();
+  mpNet.todChanged(k);
+}
 function applyQuality(){U.uLodR.value=Q.treeR;dynScale=1;setupShadow();buildGrass();resizePost();post.rays.uniforms.uN.value=Q.rays;lastLod.set(1e9,0,1e9);}
 $('#go').onclick=()=>{audio.start();enterPlay();if(village?.speech.enabled&&!navigator.webdriver)village.speech.preload();spells.startVoice();setTimeout(()=>spells.makeSounds(audio.ctx),50);};
 $('#viewBtn').onclick=()=>setView(player.view==='first'?'third':'first');
@@ -3417,6 +3482,7 @@ async function openWorld(){
     WORLD_SEED=saveRecord.seed;
     savedState=saveRecord.opushka;
     if(savedState?.tod&&TOD[savedState.tod])setTod(savedState.tod);
+    if(Number.isFinite(savedState?.axisPhase)&&savedState.axisPhase>=0&&savedState.axisPhase<1)axisPhase=savedState.axisPhase;
     if(!params.has('q')&&Object.hasOwn(PRESETS,savedState?.quality)){
       qKey=savedState.quality;Q=PRESETS[qKey];setSeg('qual',qKey);U.uLodR.value=Q.treeR;
     }
@@ -3430,7 +3496,7 @@ function sceneSnapshot(){
   return {...saveRecord,updated:Math.max(Date.now(),saveRecord.updated+1),opushka:{
     player:{pos:player.pos.toArray(),yaw:player.yaw,pitch:player.pitch,view:player.view,mana:spells.mana,maxMana:spells.maxMana,
       firstSpells:[...spells.successes]},
-    tod:todKey,quality:qKey,gear:inventory.snapshot(),learned:[...learnedScrolls], terrain:[...terrainEdits],
+    tod:todKey,axisPhase,quality:qKey,gear:inventory.snapshot(),learned:[...learnedScrolls], terrain:[...terrainEdits],
     sand:Array.from(harvestedSand,k=>[k,SAND[k]]),fell:FELL.subarray(0,TN).reduce((out,value,i)=>{if(value)out.push(i);return out;},[]),
     drawdown:{trees:[...drawdownTrees],rocks:[...drawdownRocks]},
     caveRubble:caves.rubbleSnapshot(),

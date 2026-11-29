@@ -45,6 +45,7 @@ import { OpushkaTotalDestruction } from './opushka-total-destruction.js';
 import { OpushkaSunRay } from './opushka-sun-ray.js';
 import { OpushkaHelios } from './opushka-helios.js';
 import { OpushkaElectrum } from './opushka-electrum.js';
+import { OpushkaAxis } from './opushka-axis.js';
 import { OpushkaGodsShield } from './opushka-gods-shield.js';
 import { PGODS } from '../src/game/ProtectionGods.js';
 import { overgrownPush, overgrownRange } from '../src/game/Overgrown.js';
@@ -136,6 +137,7 @@ export const SPELLS = {
     TotalDestructionMaxima: {ru:'Total Destruction Maxima',kind:'totalRuin'},
     SunRay: {ru:'Sun Ray',kind:'sunRay'},
     Helios: {ru:'Helios',kind:'helios'},
+    Axis: {ru:'Axis',kind:'axis'},
     Attack: {ru:'Атак',kind:'context'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
@@ -239,6 +241,7 @@ export class OpushkaSpells {
         this.helios=new OpushkaHelios(this);
         this.godsShield=new OpushkaGodsShield(this,SPELLS);
         this.electrum=new OpushkaElectrum(this);
+        this.axis=new OpushkaAxis(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -289,7 +292,7 @@ export class OpushkaSpells {
         // a few of each, drawn once on loading (their shaders are made now)
         const warm = [new THREE.Mesh(this.shieldDisc, this.shieldMat), new THREE.Mesh(this.coreGeo, new THREE.MeshBasicMaterial({ color: 0xffffff })), new THREE.Sprite(new THREE.SpriteMaterial({ map: this.halo, blending: THREE.AdditiveBlending, depthWrite: false }))];
         for (const w of warm) { w.position.set(0, -500, 0); scene.add(w); }
-        for(const sample of [...this.sunRay.sampleModels(),...this.helios.sampleModels()]){sample.position.set(0,-500,0);scene.add(sample);warm.push(sample);}
+        for(const sample of [...this.sunRay.sampleModels(),...this.helios.sampleModels(),...this.axis.sampleModels()]){sample.position.set(0,-500,0);scene.add(sample);warm.push(sample);}
         this._warm = warm;
         this.voice = new VoiceService();
         this.voice.setPreference(this.api.voiceSettings?.voiceEngine);
@@ -500,6 +503,11 @@ export class OpushkaSpells {
         if(S?.kind==='thunder'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
             else this.thunderwave.cast();
+            return;
+        }
+        if(S?.kind==='axis'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
+            else this.axis.cast();
             return;
         }
         if(S?.kind==='helios'){
@@ -1323,7 +1331,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(name==='Kidarius'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios'].includes(SPELLS[name].kind))return false;
+        if(name==='Kidarius'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1336,7 +1344,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         if((SPELLS[m.n].kind==='overgrown'||m.n==='Kidarius'||m.n==='Electrum')&&this.api.net()?.isHost){
@@ -1752,6 +1760,7 @@ export class OpushkaSpells {
         this.circle?.update(dt);
         this.totalRuin?.update(dt);
         this.sunRay?.update(dt);
+        this.axis?.update();
         this.helios?.update(dt);
         if(this.scatterFalls.size)this.updateScatterFalls(dt);
         this.whirl?.update(dt);
@@ -2867,7 +2876,7 @@ export class OpushkaSpells {
             thud: mk(1.6, (d, n) => { let y = 0; for (let i = 0; i < n; i++) { const t = i / sr; y += (noise() - y) * 0.03; d[i] = (y * 3 + Math.sin(2 * Math.PI * (55 - 20 * t) * t) * 1.2) * Math.exp(-t * 3.5) + (Math.random() < 0.01 * Math.exp(-t * 2) ? noise() * 0.4 : 0); } }),
             shatter: mk(0.9, (d, n) => { for (let i = 0; i < n; i++) { const t = i / sr; d[i] = (Math.random() < 0.05 * Math.exp(-t * 4) ? noise() : 0) + Math.sin(2 * Math.PI * 3520 * t) * 0.1 * Math.exp(-t * 7); } }),
         };
-        for(const kind of ['fxKidarius','fxKidariusBlast','fxElectrum','loopElectrum'])this.prepareSpellSound(C,kind);
+        for(const kind of ['fxKidarius','fxKidariusBlast','fxElectrum','loopElectrum','fxAxis','fxAxisTurn'])this.prepareSpellSound(C,kind);
     }
 
     prepareSpellSound(C,kind) {

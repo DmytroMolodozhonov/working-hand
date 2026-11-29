@@ -71,8 +71,9 @@ export class OpushkaNet {
             this.spells?.airBubble?.sync(id,net);
             this.spells?.weather?.sync(id,net);
             this.spells?.helios?.sync(id,net);
+            this.spells?.axis?.sync(id,net);
         });
-        net.on('disconnected', ({ reason }) => { this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
+        net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
         addEventListener('beforeunload', () => { try { net.sayGoodbye(); net.leave(); } catch (e) { /* ignore */ } });
         try {
@@ -216,6 +217,7 @@ export class OpushkaNet {
         if(m.t==='oplightning'){this.spells?.lightning?.message(m,net);return;}
         if(m.t==='opthunder'){this.spells?.thunderwave?.message(m,net);return;}
         if(m.t==='opgodshield'){this.spells?.godsShield?.message(m,net);return;}
+        if(m.t==='opaxis'){this.spells?.axis?.message(m,net);return;}
         if(m.t==='ophelios'){this.spells?.helios?.message(m,net);return;}
         if(m.t==='opsunray'){this.spells?.sunRay?.message(m,net);return;}
         if(m.t==='optotal'){this.spells?.totalRuin?.message(m,net);return;}

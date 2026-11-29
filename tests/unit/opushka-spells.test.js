@@ -11,6 +11,7 @@ import { OpushkaAirBubble } from '../../special/opushka-air-bubble.js';
 import { OpushkaWave, waveWater } from '../../special/opushka-wave.js';
 import { OpushkaGodsShield } from '../../special/opushka-gods-shield.js';
 import { OpushkaElectrum } from '../../special/opushka-electrum.js';
+import { axisPresetPhase, axisSun } from '../../special/opushka-axis.js';
 
 const landscape = {
     groundH: () => -5,
@@ -346,4 +347,16 @@ test('Accentric applies half-second damage ticks, caps damage and clears the vis
     assert.equal(spells.me.hp, 60);
     assert.equal(spells.accentricView(), 0);
     assert.equal(spells.accentricEffects.size, 0);
+});
+
+test('Axis starts on the selected lighting preset and follows the right side of the solar arc', () => {
+    for (const [elevation, setting, azimuth] of [[13, true, 228], [54, false, 200], [5.5, false, 112]]) {
+        const el = elevation * Math.PI / 180, az = azimuth * Math.PI / 180;
+        const direction = new Vector3(Math.cos(el)*Math.sin(az), Math.sin(el), Math.cos(el)*Math.cos(az));
+        const phase = axisPresetPhase(elevation, setting);
+        const start = axisSun(phase, phase, direction, new Vector3());
+        const after = axisSun(phase + 0.01, phase, direction, new Vector3());
+        assert.ok(start.distanceTo(direction) < 0.005);
+        assert.equal(after.y < start.y, setting);
+    }
 });
