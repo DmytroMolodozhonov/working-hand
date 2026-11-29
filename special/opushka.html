@@ -157,6 +157,7 @@ import { slowFactor, tickSlow } from '../src/game/Slow.js';
 import { waterFloor } from '../src/game/WaterWalk.js';
 import { fallEntry, playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { STACK } from '../src/game/Inventory.js';
+import { inRuin, RUIN } from '../src/world/Ruin.js';
 import { BLOCK, MIN_LAYER } from '../src/world/Terrain.js';
 import { scrollKey, teachKey } from '../src/game/SpellBook.js';
 import { caveSediment } from './opushka-flourish.js';
@@ -178,10 +179,10 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
-  sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,
+  sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
   remoteFall:(rig,pos,pose,blend)=>applyLimpPose(rig,RP,pos,pose,blend),stand:standLimp,
   animateAvatar: (r, dt, sp, P) => animateAvatar(r, dt, sp, P), get pigs() { return pigs; }, groundH: (x, z) => groundH(x, z),
   setTod: (k) => setTod(k), tod: () => todKey, hud: (t) => { if (t) gameNotify(t, 7000); } });
@@ -205,7 +206,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:max=>inventory?.liquidateHeld(max),wandOwned:()=>!!inventory?.wandItem,liquidateGround,
-  pressTerrain,applySubsidence,quakeTerrain,circleTerrain,pose:()=>zns.live()?zns.raw:null,inventory:()=>inventory,flaskSand,
+  pressTerrain,applySubsidence,quakeTerrain,circleTerrain,totalTerrain,pose:()=>zns.live()?zns.raw:null,inventory:()=>inventory,flaskSand,
   wallWorld:{
     floor:(x,z,y)=>caves?.floor(x,z,y+.35)??groundH(x,z),
     wet:(x,y,z)=>y<.04&&!!waterAt(x,z),
@@ -2864,8 +2865,54 @@ function circleTerrain(center,inner,outer,range,by){
   return edits;
 }
 
-function applySubsidence(edits,point,radius,by,rise=false){
-  if(!terrainMesh||!Array.isArray(edits)||edits.length>256)return;
+function totalTerrain(center,radius,by){
+  const radiusWithEdge=radius*(1+RUIN.EDGE);
+  const edits=[];
+  const i0=Math.max(1,Math.ceil((center.x-radiusWithEdge+HM_HALF)/HM_STEP));
+  const i1=Math.min(HM_N-2,Math.floor((center.x+radiusWithEdge+HM_HALF)/HM_STEP));
+  const j0=Math.max(1,Math.ceil((center.z-radiusWithEdge+HM_HALF)/HM_STEP));
+  const j1=Math.min(HM_N-2,Math.floor((center.z+radiusWithEdge+HM_HALF)/HM_STEP));
+  const rubbleChanged=caves.collapse(center,radius,waterAt);
+  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+    const x=i*HM_STEP-HM_HALF,z=j*HM_STEP-HM_HALF,k=j*HM_N+i,y=HGT[k];
+    if(HYD[k]||HYD[k-1]||HYD[k+1]||HYD[k-HM_N]||HYD[k+HM_N]||y<=MIN_LAYER+2||
+        Math.abs(y-center.y)>18||!inRuin(x,z,center.x,center.z,radius))continue;
+    const falloff=Math.max(0,1-Math.hypot(x-center.x,z-center.z)/radius);
+    const drop=.46+1.46*falloff**2;
+    edits.push([k,Math.fround(Math.max(MIN_LAYER+2,y-drop))]);
+  }
+  if(edits.length)applySubsidence(edits,center,radiusWithEdge,by,false,1000);
+  if(rubbleChanged)for(const tile of caves.tiles.values()){
+    if(tile.x>center.x+radiusWithEdge||tile.x+CAVE_TILE<center.x-radiusWithEdge||
+        tile.z>center.z+radiusWithEdge||tile.z+CAVE_TILE<center.z-radiusWithEdge)continue;
+    refreshCaveTile(tile);
+  }
+  for(let i=0;i<TN;i++){
+    if(Math.abs(TY[i]-center.y)>18||!inRuin(TX[i],TZ[i],center.x,center.z,radius))continue;
+    fellTree(i,center.x,center.z,.8);
+  }
+  if(caves.density(player.pos.x,player.pos.y+.42,player.pos.z)>0)
+    player.pos.y=caves.rubbleTop(player.pos.x,player.pos.y,player.pos.z)??player.pos.y;
+}
+
+function refreshCaveTile(tile){
+  if(!tile.mesh)return;
+  tile.mesh.geometry.dispose();
+  tile.mesh.geometry=caveGeometry(caves,tile);
+}
+
+function syncRubble(id){
+  const entries=caves.rubbleSnapshot();
+  for(let i=0;i<entries.length;i+=256)mpNet.net.sendTo(id,{t:'oprubble',from:'H',entries:entries.slice(i,i+256)});
+}
+
+function receiveRubble(entries){
+  if(!Array.isArray(entries)||entries.length>256)return;
+  for(const tile of caves.restoreRubble(entries))refreshCaveTile(tile);
+}
+
+function applySubsidence(edits,point,radius,by,rise=false,limit=256){
+  if(!terrainMesh||!Array.isArray(edits)||edits.length>limit)return;
   const changes=edits.filter(e=>Array.isArray(e)&&Number.isSafeInteger(e[0])&&e[0]>=HM_N+1&&e[0]<HGT.length-HM_N-1
     &&Number.isFinite(e[1])&&(rise?e[1]!==HGT[e[0]]:e[1]<HGT[e[0]])&&e[1]>-1000);
   if(!changes.length)return;
@@ -3349,6 +3396,7 @@ function sceneSnapshot(){
     tod:todKey,quality:qKey,gear:inventory.snapshot(),learned:[...learnedScrolls], terrain:[...terrainEdits],
     sand:Array.from(harvestedSand,k=>[k,SAND[k]]),fell:FELL.subarray(0,TN).reduce((out,value,i)=>{if(value)out.push(i);return out;},[]),
     drawdown:{trees:[...drawdownTrees],rocks:[...drawdownRocks]},
+    caveRubble:caves.rubbleSnapshot(),
     cave:{opened:[...caveLoot.opened.values()],taken:[...caveLoot.taken]},
     flourish:spells.flourish?.snapshot(),
     flasks:spells.flasks?.snapshot(),
@@ -3436,6 +3484,7 @@ async function init(){
     await genWorld(prog);
     if(CREATIVE)originalHeights=HGT.slice();
     restoreWorldSurface();
+    caves.restoreRubble(savedState?.caveRubble);
     buildInteriorMask();
     minimap=new OpushkaMap($('#terrain-map'),{heights:HGT,forest:FOR,water:HYD,size:HM_N,half:HM_HALF,step:HM_STEP,caves,buildings:()=>village?.homes||[],chests:()=>caveLoot?.mapChests()||[]});
     const half=new Uint16Array(HM_N*HM_N*4);for(let i=0;i<HM_N*HM_N;i++){half[i*4]=THREE.DataUtils.toHalfFloat(HGT[i]);half[i*4+1]=THREE.DataUtils.toHalfFloat(CAN[i]);half[i*4+2]=THREE.DataUtils.toHalfFloat(FOR[i]);half[i*4+3]=THREE.DataUtils.toHalfFloat(LUSH[i]);}

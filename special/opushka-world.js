@@ -2,6 +2,7 @@
 import { createHeightField } from '../src/world/Terrain.js';
 import { SeaIndex } from '../src/world/Sea.js';
 import { CAVES, CAVE_CELL, naturalCaveSystem, noise3, systemIn } from '../src/world/CaveSystems.js';
+import { hash01, inRuin, RUIN } from '../src/world/Ruin.js';
 import { smoothstep } from '../src/core/math.js';
 
 export const WATER_KIND = { NONE: 0, RIVER: 1, LAKE: 2, SEA: 3 };
@@ -114,6 +115,66 @@ export class OpushkaCaves {
 
     tile(x, z) { return this.tiles.get(key(Math.floor(x / TILE), Math.floor(z / TILE))); }
 
+    rubbleColumn(x,z,tile=this.tile(x,z)) {
+        return tile?.rubble?.get(key(2*Math.floor(x/2)+1,2*Math.floor(z/2)+1));
+    }
+
+    rubbleTop(x,y,z) {
+        const column=this.rubbleColumn(x,z);
+        if(column&&y>=column[2]-.5&&y<column[3])return column[3]+.03;
+        return null;
+    }
+
+    collapse(center,radius,wet) {
+        const edge=radius*(1+RUIN.EDGE);
+        const bottom=center.y-RUIN.DEEP;
+        let changed=false;
+        for(let z=2*Math.floor((center.z-edge)/2)+1;z<=center.z+edge;z+=2){
+            for(let x=2*Math.floor((center.x-edge)/2)+1;x<=center.x+edge;x+=2){
+                const tile=this.tile(x,z);
+                if(!tile||!inRuin(x,z,center.x,center.z,radius)||wet(x,z))continue;
+                const height=this.height(x,z),low=Math.max(tile.low,bottom),high=Math.min(tile.high,height-1.8);
+                let floor=null, aboveSolid=false;
+                for(let y=Math.ceil(low*2)/2;y<=high;y+=.5){
+                    if(this.density(x,y,z,tile,height)<-.05){
+                        if(aboveSolid&&floor===null)floor=y-.45;
+                    }else if(floor!==null){
+                        const depth=Math.min((y-floor)*.57,.8+hash01(x,0,z,391)*1.9);
+                        if(depth>=.75){
+                            const previous=this.rubbleColumn(x,z,tile);
+                            const cap=Math.min(height-1.1,tile.high,y+depth*.65);
+                            const entry=[x,z,previous?.[2]??floor,floor+depth,previous?.[4]??y-.6,cap];
+                            (tile.rubble??=new Map()).set(key(x,z),entry);
+                            changed=true;
+                        }
+                        break;
+                    }else aboveSolid=true;
+                }
+            }
+        }
+        return changed;
+    }
+
+    rubbleSnapshot() {
+        const out=[];
+        for(const tile of this.tiles.values())if(tile.rubble)out.push(...tile.rubble.values());
+        return out;
+    }
+
+    restoreRubble(entries) {
+        if(!Array.isArray(entries))return [];
+        const touched=new Set();
+        for(const entry of entries||[]){
+            if(!Array.isArray(entry)||entry.length!==6||!entry.every(Number.isFinite))continue;
+            const [x,z,floor,top,roof,cut]=entry,tile=this.tile(x,z);
+            if(!tile||x%2===0||z%2===0||!Number.isInteger(x)||!Number.isInteger(z)||
+                floor<tile.low-1||floor>=top||top>roof||roof>=cut||cut>tile.high)continue;
+            (tile.rubble??=new Map()).set(key(x,z),entry);
+            touched.add(tile);
+        }
+        return [...touched];
+    }
+
     /** Positive is rock. Its zero surface is used for both the mesh and movement. */
     density(x, y, z, tile = this.tile(x, z), h = this.height(x, z)) {
         const ground = h - y;
@@ -148,7 +209,11 @@ export class OpushkaCaves {
                 rock = Math.min(rock, -Math.min(wall + rough * 2 - radial, y - floor, roof - y, ground - 1.8));
             }
         }
-        return rock;
+        const rubble=this.rubbleColumn(x,z,tile);
+        if(!rubble)return rock;
+        const raised=Math.min(y-rubble[2]+.45,rubble[3]-y);
+        const opened=Math.min(y-rubble[4],rubble[5]-y);
+        return Math.min(Math.max(rock,raised),-opened);
     }
 
     /** Floor below a point in air; separate from the outdoor height used by plants and animals. */

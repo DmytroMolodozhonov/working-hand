@@ -65,6 +65,7 @@ export class OpushkaNet {
             this.api.loot?.()?.sync(id);
             this.api.sandSync?.(id);
             this.api.drawdownSync?.(id);
+            this.api.ruinSync?.(id);
             this.spells?.cauldrons?.sync(id);
             this.spells?.breakthrough?.sync(id,net);
             this.spells?.airBubble?.sync(id,net);
@@ -213,6 +214,8 @@ export class OpushkaNet {
         if(m.t==='opstorm'){this.spells?.weather?.message(m,net);return;}
         if(m.t==='oplightning'){this.spells?.lightning?.message(m,net);return;}
         if(m.t==='opthunder'){this.spells?.thunderwave?.message(m,net);return;}
+        if(m.t==='optotal'){this.spells?.totalRuin?.message(m,net);return;}
+        if(m.t==='oprubble'&&net.isClient&&m.from==='H'){this.api.receiveRubble?.(m.entries);return;}
         if(m.t==='opcircle'){this.spells?.circle?.message(m,net);return;}
         if(net.isClient&&m.from==='H'&&m.t==='opovergrown'&&m.who===net.localId&&
             (m.name==='Overgrown'||m.name==='OvergrownMaxima')&&Array.isArray(m.v)&&m.v.length===3&&

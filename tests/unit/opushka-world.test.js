@@ -96,6 +96,26 @@ test('the cave network has dry entries, underground air, solid roofs and an actu
     assert.ok(mesh.attributes.normal.array.every(Number.isFinite));
 });
 
+test('a ruin transfers dry cave rock from the ceiling to the floor and preserves it in saves', () => {
+    const world = () => new OpushkaCaves(() => 34, () => false, 160);
+    const untouched = world(), caves = world();
+    const seg = caves.systems.flatMap(({segs}) => segs).find(s => !s.open && s.ay >= 12 && s.ay < 29);
+    assert.ok(seg);
+    const at = {x:(seg.ax+seg.bx)/2, y:(seg.ay+seg.by)/2, z:(seg.az+seg.bz)/2};
+    assert.equal(caves.collapse(at, 20, () => true), false);
+    assert.equal(caves.collapse(at, 20, () => false), true);
+    const rubble = caves.rubbleSnapshot();
+    assert.ok(rubble.length > 20);
+    const restored = world();
+    restored.restoreRubble(JSON.parse(JSON.stringify(rubble)));
+    assert.deepEqual(restored.rubbleSnapshot(), rubble);
+    assert.ok(rubble.some(([x,z,floor,top,roof,cut]) => {
+        const low = (floor+top)/2, high = (roof+cut)/2;
+        return untouched.density(x,low,z)<0 && caves.density(x,low,z)>0
+            && untouched.density(x,high,z)>0 && caves.density(x,high,z)<0;
+    }));
+});
+
 test('castle districts have varied houses and other settlements depend on the seed', () => {
     assert.equal(CASTLE_HOUSES.length, 36);
     assert.equal(new Set(CASTLE_HOUSES.map(house=>house.style)).size, 9);

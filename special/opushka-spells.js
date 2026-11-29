@@ -41,6 +41,7 @@ import { OpushkaStorm } from './opushka-storm.js';
 import { OpushkaLightning } from './opushka-lightning.js';
 import { OpushkaThunderwave } from './opushka-thunderwave.js';
 import { OpushkaCircle } from './opushka-circle.js';
+import { OpushkaTotalDestruction } from './opushka-total-destruction.js';
 import { overgrownPush, overgrownRange } from '../src/game/Overgrown.js';
 import { playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { isDrawdown } from '../src/game/Drawdown.js';
@@ -124,6 +125,7 @@ export const SPELLS = {
     Thunderwave: {ru:'Thunderwave',kind:'thunder',hp:DAMAGE.Thunderwave,stun:1.2},
     CircleAttack: {ru:'Circle Attack',kind:'circle'},
     CircleAttackMaxima: {ru:'Circle Attack Maxima',kind:'circle'},
+    TotalDestruction: {ru:'Total Destruction',kind:'totalRuin'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -219,6 +221,7 @@ export class OpushkaSpells {
         this.lightning=new OpushkaLightning(this);
         this.thunderwave=new OpushkaThunderwave(this);
         this.circle=new OpushkaCircle(this,SPELLS);
+        this.totalRuin=new OpushkaTotalDestruction(this,SPELLS);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -320,7 +323,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]&&!(spoken==='Attack'&&this.whirl?.mine)) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -461,6 +464,11 @@ export class OpushkaSpells {
         if(S?.kind==='thunder'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
             else this.thunderwave.cast();
+            return;
+        }
+        if(S?.kind==='totalRuin'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
+            else this.totalRuin.cast(name);
             return;
         }
         if(S?.kind==='circle'){
@@ -1265,7 +1273,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(!SPELLS[name]||['context','wallrise','quake','airBubble','wave','flight','storm','lightning','thunder','circle'].includes(SPELLS[name].kind))return false;
+        if(!SPELLS[name]||['context','wallrise','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1278,7 +1286,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning','thunder','circle'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         if(SPELLS[m.n].kind==='overgrown'&&this.api.net()?.isHost){
@@ -1666,6 +1674,7 @@ export class OpushkaSpells {
         this.lightning?.update(dt);
         this.thunderwave?.update();
         this.circle?.update(dt);
+        this.totalRuin?.update(dt);
         if(this.scatterFalls.size)this.updateScatterFalls(dt);
         this.whirl?.update(dt);
         this.fireworks?.update(dt);
@@ -2674,7 +2683,7 @@ export class OpushkaSpells {
                         + bubbles * (0.4 + 0.6 * Math.sin(t * 53) ** 2) * Math.exp(-t * 11) * 0.18;
                 }
             }),
-            boom: boom(3.2, 46, 0.6), boomMax: boom(5, 34, 0.75),
+            boom: boom(3.2, 46, 0.6), boomMax: boom(5, 34, 0.75), rumble: boom(3.4, 22, .3),
             cast: whoosh(0.7, 300, 2400, 0), castMax: whoosh(1.1, 120, 1800, 70),
             bolt: whoosh(0.45, 900, 4200, 880), jolt: mk(0.4, (d, n) => { let y = 0; for (let i = 0; i < n; i++) { const t = i / sr; y += (noise() - y) * 0.08; d[i] = (y * 2 + Math.sin(2 * Math.PI * 90 * t) * Math.exp(-t * 18)) * Math.exp(-t * 9); } }),
             avada: mk(1.0, (d, n) => { let y = 0; for (let i = 0; i < n; i++) { const t = i / sr, env = Math.min(1, t * 8) * Math.exp(-t * 2.4); y += (noise() - y) * 0.05;

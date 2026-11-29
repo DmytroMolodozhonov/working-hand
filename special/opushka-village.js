@@ -1,3 +1,4 @@
+import { inRuin } from '../src/world/Ruin.js';
 import * as THREE from 'three';
 import { createRng } from '../src/core/math.js';
 import { OUTFITS, fitArmor, residentWardrobe } from './opushka-appearance.js';
@@ -1256,14 +1257,22 @@ export class OpushkaVillage {
         original.traverse(child=>child.geometry?.dispose());
     }
 
-    ruinRing(center, inner, outer, range, caster) {
+    ruinSamples(center, radius) {
+        return [...this.candidates(center.x-radius,center.x+radius,center.z-radius,center.z+radius)]
+            .filter(part=>!part.broken&&part.solid)
+            .map(part=>part.bounds.getCenter(new V3()))
+            .filter(at=>at.distanceToSquared(center)<(radius+8)**2).slice(0,400);
+    }
+
+    ruinRing(center, inner, outer, range, caster, ragged=false) {
         const affected=new Set();
         for(const part of this.candidates(center.x-outer,center.x+outer,center.z-outer,center.z+outer)){
             if(part.broken||part.ironGuard)continue;
             const at=part.bounds.getCenter(new V3());
             const distance=Math.hypot(at.x-center.x,at.z-center.z);
-            if(distance<inner||distance>=outer||Math.abs(at.y-center.y)>18)continue;
-            const near=1-distance/range;
+            if(distance<inner||distance>=outer||Math.abs(at.y-center.y)>18||
+                ragged&&!inRuin(at.x,at.z,center.x,center.z,range))continue;
+            const near=Math.max(0,1-distance/range);
             if((part.material.startsWith('castle')||part.material==='stone')&&part.bounds.max.y<part.home.y+.33+1.25*(1-near))continue;
             if(!affected.has(part.home.id))this.witnessDamage(at,part,caster);
             affected.add(part.home.id);
@@ -1797,8 +1806,12 @@ export class OpushkaSettlements {
         return alarms;
     }
 
-    ruinRing(p,inner,outer,range,caster) {
-        for(const town of this.active)town.ruinRing(p,inner,outer,range,caster);
+    ruinSamples(p,radius) {
+        return this.active.flatMap(town=>town.ruinSamples(p,radius)).slice(0,400);
+    }
+
+    ruinRing(p,inner,outer,range,caster,ragged=false) {
+        for(const town of this.active)town.ruinRing(p,inner,outer,range,caster,ragged);
     }
 
     update(dt,p) {
