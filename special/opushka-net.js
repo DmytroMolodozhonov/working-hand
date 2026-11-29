@@ -315,6 +315,7 @@ export class OpushkaNet {
         if(net.isHost&&m.t==='opwhirl-finish'&&m.from){this.spells?.whirl?.resolve(m.from,m);return;}
         if(net.isClient&&m.from==='H'&&m.t==='opwhirl'){this.spells?.whirl?.receive(m);return;}
         if (net.isClient && m.from === 'H' && m.t === 'opclash') { this.spells?.netClash(m); return; }
+        if(m.t==='opnihilis'){this.spells?.nihilis?.message(m,net);return;}
         if(m.t==='oppower'){this.spells?.powerReturn?.message(m,net);return;}
         if(m.t==='opdie'){this.spells?.die?.message(m,net);return;}
         if(m.t==='oppilbidrio'){this.spells?.pilbidrio?.message(m,net);return;}

@@ -14,6 +14,7 @@ import { OpushkaElectrum } from '../../special/opushka-electrum.js';
 import { axisPresetPhase, axisSun } from '../../special/opushka-axis.js';
 import { OpushkaPilbidrio } from '../../special/opushka-pilbidrio.js';
 import { OpushkaReperio } from '../../special/opushka-reperio.js';
+import { OpushkaNihilis } from '../../special/opushka-nihilis.js';
 
 const landscape = {
     groundH: () => -5,
@@ -458,4 +459,25 @@ test('Reperio guides only to the caster’s own remains or last recorded death',
     reperio.update(0.5);
     assert.equal(reperio.active, false);
     assert.equal(reperio.game.hud.seekPath, null);
+});
+
+test('Nihilis identifies both the host caster and a guest caster relayed by the host', () => {
+    const packets = [], casts = [];
+    const host = { isHost: true, send: packet => packets.push({ ...packet, from: 'H' }) };
+    const guestId = 'guest';
+    const hostSpell = new OpushkaNihilis({
+        api: { armsLive: () => false, net: () => host,
+            remotes: () => new Map([[guestId, { target: {}, P: { pos: new Vector3() } }]]) },
+        aim: () => ({ o: new Vector3(0, 1, 0), d: new Vector3(0, 0, 1) }),
+        mana: 40, _myId: () => 'H', _succeeded: () => {},
+    });
+    const guestSpell = new OpushkaNihilis({ api: {}, _myId: () => 'another-guest' });
+    hostSpell.fire = () => {};
+    guestSpell.fire = (origin, dir, by) => casts.push(by);
+
+    assert.equal(hostSpell.cast(), true);
+    guestSpell.message(packets[0], { isClient: true });
+    hostSpell.message({ ...packets[0], from: guestId }, host);
+    guestSpell.message(packets[1], { isClient: true });
+    assert.deepEqual(casts, ['H', guestId]);
 });

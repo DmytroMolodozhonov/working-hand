@@ -1,6 +1,7 @@
 import { inRuin } from '../src/world/Ruin.js';
 import * as THREE from 'three';
 import { createRng } from '../src/core/math.js';
+import { darkMageLevel } from '../src/game/DarkMagic.js';
 import { OUTFITS, fitArmor, residentWardrobe } from './opushka-appearance.js';
 import { makePiece, makeRobe } from '../src/game/ArmorTypes.js';
 import { disposeModel, isGodGift } from '../src/game/ItemTypes.js';
@@ -1360,6 +1361,8 @@ export class OpushkaVillage {
                 pos: p, vel: new V3(), faceYaw: 0, yaw: Math.PI, pitch: 0, grounded: true, vy: 0, justLanded: 0,
                 crouch: false, airStyle: 'tuck', view: 'third', landT: 0, jumpPrep: 0, alert: 0, castDelay: i * 0.5, raise: 0, hurt: 0,
                 patrol: court?.clone(), mage, stall, town:this, mass:profile.mass };
+            person.maxHp=person.hp;
+            person.darkLevel=profile.role==='wizard'?darkMageLevel(person.id,this.kind==='castle'?'town':stall?'merchant':'small'):0;
             const role=profile.role==='vizier'?'advisor':profile.role==='resident'||profile.role==='wizard'?'farmer':profile.role;
             person.brain=new VillagerBrain({id:person.id,name,role,castleName:'Серый Кряж',kingName:'Эдгар',female},
                 ()=>({castleName:'Серый Кряж',kingName:'Эдгар',timeOfDay:'day',danger:person.alert>0,trade:stall?.trade?.ru}));

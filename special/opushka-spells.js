@@ -51,6 +51,7 @@ import { OpushkaPilbidrio } from './opushka-pilbidrio.js';
 import { OpushkaDie } from './opushka-die.js';
 import { OpushkaReperio } from './opushka-reperio.js';
 import { OpushkaPowerReturn } from './opushka-power-return.js';
+import { OpushkaNihilis } from './opushka-nihilis.js';
 import { DarkHero, onDarkCast } from '../src/game/DarkMagic.js';
 import { OpushkaGodsShield } from './opushka-gods-shield.js';
 import { PGODS } from '../src/game/ProtectionGods.js';
@@ -149,6 +150,7 @@ export const SPELLS = {
     Axis: {ru:'Axis',kind:'axis'},
     Reperio: {ru:'Reperio',kind:'reperio'},
     GiveMyPower: {ru:'Give Me My Power',kind:'powerReturn'},
+    Nihilis: {ru:'Nihilis Atra',kind:'nihilis'},
     Attack: {ru:'Атак',kind:'context'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
@@ -260,6 +262,7 @@ export class OpushkaSpells {
         this.die=new OpushkaDie(this,this.pilbidrio.fx);
         this.reperio=new OpushkaReperio(this);
         this.powerReturn=new OpushkaPowerReturn(this);
+        this.nihilis=new OpushkaNihilis(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -362,7 +365,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -526,6 +529,12 @@ export class OpushkaSpells {
         }
         if(S?.kind==='reperio'){this.reperio.cast();return;}
         if(S?.kind==='powerReturn'){this.powerReturn.cast();return;}
+        if(S?.kind==='nihilis'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
+            else if(this.me.wandOut||this.api.wandHeld?.()===false)this.api.hud('Возьмите палочку в руку');
+            else this.nihilis.cast();
+            return;
+        }
         if(S?.kind==='axis'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
             else this.axis.cast();
@@ -650,6 +659,7 @@ export class OpushkaSpells {
         this.noteInvisibleAction(id);
         this.api.hud(`🪄 «${S.ru}»`);
         this._spawn(name,o,d,id,castId,true,reach);
+        this.recordDarkCast(name);
         if (name !== 'Inferno') this.api.net()?.send({ t: 'cast', n: name, o: [o.x, o.y, o.z].map(r3), d: [d.x, d.y, d.z].map(r4), id: castId, ...(reach===undefined?{}:{reach:r3(reach)}) }, true);
     }
 
@@ -1049,6 +1059,7 @@ export class OpushkaSpells {
         this.api.net()?.send({t:'opcaligo',p:point.toArray().map(r3),back:back.toArray().map(r3)},true);
         this._caligoAt=now;
         if(!this.noHarm)this.mana-=cost;
+        this.recordDarkCast('Caligo');
         this._succeeded('Caligo');
         this.sound('gust',o,.68);
         this.api.hud('Caligo · туман растёт 10 секунд («Стоп» рассеет его)');
@@ -1356,7 +1367,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(name==='Kidarius'||name==='Die'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','stitching','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn'].includes(SPELLS[name].kind))return false;
+        if(name==='Kidarius'||name==='Die'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','stitching','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn','nihilis'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1369,7 +1380,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','stitching','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','stitching','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn','nihilis'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         if((SPELLS[m.n].kind==='overgrown'||m.n==='Kidarius'||m.n==='Electrum'||m.n==='Pilbidrio'||m.n==='Die')&&this.api.net()?.isHost){
@@ -1747,10 +1758,10 @@ export class OpushkaSpells {
     }
 
     /** Does a charge on its way from a to b meet a shield (not its own caster's)? → the shield */
-    _shieldHit(a, b, by, exactDisc=false, godsOnly=false) {
+    _shieldHit(a, b, by, exactDisc=false, godsOnly=false, includes=null) {
         let nearest=null;
         for (const sh of this.shields) {
-            if (sh.dead||sh.by===by||godsOnly&&!sh.gods||sh.gods&&!sh.sphere&&_v.copy(a).sub(sh.pos).dot(sh.dir)<=0) continue;
+            if (sh.dead||sh.by===by||godsOnly&&!sh.gods||includes&&!includes(sh)||sh.gods&&!sh.sphere&&_v.copy(a).sub(sh.pos).dot(sh.dir)<=0) continue;
             const r = sh.sphere ? 1.15 : 0.75;
             let t;
             if(exactDisc&&!sh.sphere){
@@ -1775,6 +1786,7 @@ export class OpushkaSpells {
         this._me(dt);
         this.reperio?.update(dt);
         this.powerReturn?.update(dt);
+        this.nihilis?.update(dt);
         this.pilbidrio?.ageBodies(dt);
         this.drawdown?.update(dt);
         this.flasks?.update(dt);
@@ -2974,7 +2986,7 @@ export class OpushkaSpells {
             thud: mk(1.6, (d, n) => { let y = 0; for (let i = 0; i < n; i++) { const t = i / sr; y += (noise() - y) * 0.03; d[i] = (y * 3 + Math.sin(2 * Math.PI * (55 - 20 * t) * t) * 1.2) * Math.exp(-t * 3.5) + (Math.random() < 0.01 * Math.exp(-t * 2) ? noise() * 0.4 : 0); } }),
             shatter: mk(0.9, (d, n) => { for (let i = 0; i < n; i++) { const t = i / sr; d[i] = (Math.random() < 0.05 * Math.exp(-t * 4) ? noise() : 0) + Math.sin(2 * Math.PI * 3520 * t) * 0.1 * Math.exp(-t * 7); } }),
         };
-        for(const kind of ['fxKidarius','fxKidariusBlast','fxElectrum','loopElectrum','fxAxis','fxAxisTurn','fxPilbidrio','fxDie'])this.prepareSpellSound(C,kind);
+        for(const kind of ['fxKidarius','fxKidariusBlast','fxElectrum','loopElectrum','fxAxis','fxAxisTurn','fxPilbidrio','fxDie','fxNihilis'])this.prepareSpellSound(C,kind);
     }
 
     prepareSpellSound(C,kind) {
