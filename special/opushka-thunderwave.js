@@ -77,7 +77,9 @@ export class OpushkaThunderwave {
 
     strike(by,id,origin,dir,net) {
         const S=this.spells,me=S._myId(),points=[];
-        for(const target of S._targets()){
+        const targets=S._targets();
+        if(S.snowman?.actors.size)targets.push(...S.snowman.targets());
+        for(const target of targets){
             const who=target.id??(target.kind==='me'?me:null),p=target.c;
             if(who===by||!inThunderZone(origin,dir,p.x,p.y,p.z)||S._worldHit(origin,p,0))continue;
             const roof=this.api.stormCeiling(p);
@@ -87,6 +89,7 @@ export class OpushkaThunderwave {
             if(target.kind==='me')S.hurtMe('Thunderwave',heading,by,{hp:DAMAGE.Thunderwave,push,up:1});
             else if(target.kind==='friend')net?.sendTo(who,{t:'opthunder',from:'H',mode:'hit',who,by,id,dir:heading.toArray(),push});
             else if(target.kind==='resident')this.api.village().hit(target.npc,DAMAGE.Thunderwave,heading,by,{push,up:1,stun:1.2});
+            else if(target.snowman)S.snowman.hit(target.snowman,'Thunderwave',DAMAGE.Thunderwave,heading.multiplyScalar(push).setY(1));
             else if(target.kind==='pig')S._pigHit(target.i,'Thunderwave',heading,push/20);
         }
         const reply={t:'opthunder',mode:'flash',from:'H',by,id,origin:origin.toArray(),dir:dir.toArray(),points};

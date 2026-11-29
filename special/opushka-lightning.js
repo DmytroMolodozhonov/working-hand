@@ -165,6 +165,7 @@ export class OpushkaLightning {
     strike(charge,from,dir,net) {
         const S=this.spells,me=S._myId(),by=charge.by,self=!dir;
         const targets=S._targets();
+        if(S.snowman?.actors.size)targets.push(...S.snowman.targets());
         const point=self?S._bodyOf(by).clone().add(new Vector3(0,1.02,0)):this.pickPoint(from,dir,by,targets);
         const cover=this.api.skyOpen(point);
         if(!cover)point.y=this.api.stormCeiling(point)??point.y;
@@ -189,6 +190,7 @@ export class OpushkaLightning {
             }
             if(target.kind==='friend')net?.sendTo(who,{t:'oplightning',mode:'hit',from:'H',who,by,id:charge.id,self,dir:shove.toArray()});
             if(target.kind==='resident')this.api.village().hit(target.npc,DAMAGE.LightningStrike,shove,by,{push:8,up:3,stun:2});
+            if(target.snowman)S.snowman.hit(target.snowman,'LightningStrike',DAMAGE.LightningStrike,shove.multiplyScalar(8).setY(3));
             if(target.kind==='pig')S._pigHit(target.i,'LightningStrike',shove,1);
         }
     }

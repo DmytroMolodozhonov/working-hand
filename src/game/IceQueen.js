@@ -215,6 +215,44 @@ export function iceBody(c, out = { a: new THREE.Vector3(), b: new THREE.Vector3(
 }
 export function iceCenter(c, out = new THREE.Vector3()) { const p = c.model.position; return out.set(p.x, p.y + c.h * 0.55, p.z); }
 
+/** Assemble and animate the friendly snowman in either world. */
+export function animateSnowman(c, u, t, dt, spark) {
+    const F = ICE.FRIEND;
+    const B = c.buildT = Math.min(F.BUILD + 1, (c.buildT ?? F.BUILD) + dt);
+    const cl = (x) => Math.max(0.01, Math.min(1, x));
+    if (B < F.BUILD) {
+        const k0 = cl(B / 0.9), k1 = cl((B - 0.9) / 0.8), k2 = cl((B - 1.75) / 0.8), k3 = cl((B - 2.55) / 0.5);
+        u.base.scale.setScalar(k0); u.base.rotation.x = (1 - k0) * 5; u.base.position.y = 0.55 * k0; // (the first ball rolls up)
+        u.mid.visible = B > 0.9; u.mid.scale.setScalar(cl(k1 * 1.6)); u.mid.position.y = 1.4 + (1 - k1) ** 2 * 1.4; // (the second lands on it)
+        u.head.visible = B > 1.75; u.head.scale.setScalar(cl(k2 * 1.6)); u.head.position.y = 2.08 + (1 - k2) ** 2 * 1.2; // (the head on top)
+        u.face.scale.setScalar(k3); u.scarf.scale.setScalar(k3); u.armL.scale.setScalar(k3); u.armR.scale.setScalar(k3); // (coal, carrot, twigs, the scarf)
+        u.lids.visible = B > 3.1 && B < 3.24; // (it blinks…)
+        u.head.rotation.y = B > 3.05 ? Math.sin(((B - 3.05) / 0.55) * Math.PI * 2) * 0.45 : 0; // (…and looks round: alive)
+        if (B < 2.6 && Math.random() < dt * 16) {
+            const p = c.model.position, a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 1.2;
+            spark?.(_v.set(p.x + Math.cos(a) * r, p.y + 0.15, p.z + Math.sin(a) * r), 0xffffff, 0.14, _v2.set(-Math.cos(a) * r * 1.5, 0.8, -Math.sin(a) * r * 1.5), 0.6); // (the snow gathers in)
+        }
+        return;
+    }
+    if (!c._built) {
+        c._built = true;
+        u.base.scale.setScalar(1); u.base.rotation.x = 0;
+        for (const o of [u.mid, u.head, u.face, u.scarf, u.armL, u.armR]) { o.visible = true; o.scale.setScalar(1); }
+    }
+    const hop = c.moving ? Math.abs(Math.sin(t)) * 0.15 : 0;
+    u.base.position.y = 0.55 + hop; u.mid.position.y = 1.4 + hop; u.head.position.y = 2.08 + hop + Math.sin(t * 0.9) * 0.02;
+    const scared = c.moving && c.melting;
+    u.armL.rotation.z = scared ? -2.3 : -1.2; u.armR.rotation.z = scared ? 2.3 : 1.2; // (running from the heat: twigs up)
+    u.armR.rotation.x = Math.sin(t) * 0.25; u.armL.rotation.x = -Math.sin(t) * 0.25;
+    u.head.rotation.y = c.moving ? 0 : Math.sin(t * 0.45) * 0.4;
+    c.blinkT = (c.blinkT ?? 3) - dt;
+    if (c.blinkT <= -0.13) c.blinkT = 2.5 + Math.random() * 3.5;
+    u.lids.visible = c.blinkT < 0;
+    // the heat melts it smaller (its health is its snow)
+    const k = 0.5 + 0.5 * Math.max(0, c.hp) / c.max;
+    if (Math.abs(c.model.scale.x - k) > 0.004) c.model.scale.setScalar(k);
+}
+
 export class IceCastleLife {
     constructor(game) {
         this.game = game;
@@ -1929,40 +1967,7 @@ export class IceCastleLife {
      * melts it smaller.
      */
     _animFriend(c, u, t, dt) {
-        const F = ICE.FRIEND, g = this.game;
-        const B = c.buildT = Math.min(F.BUILD + 1, (c.buildT ?? F.BUILD) + dt);
-        const cl = (x) => Math.max(0.01, Math.min(1, x));
-        if (B < F.BUILD) {
-            const k0 = cl(B / 0.9), k1 = cl((B - 0.9) / 0.8), k2 = cl((B - 1.75) / 0.8), k3 = cl((B - 2.55) / 0.5);
-            u.base.scale.setScalar(k0); u.base.rotation.x = (1 - k0) * 5; u.base.position.y = 0.55 * k0; // (the first ball rolls up)
-            u.mid.visible = B > 0.9; u.mid.scale.setScalar(cl(k1 * 1.6)); u.mid.position.y = 1.4 + (1 - k1) ** 2 * 1.4; // (the second lands on it)
-            u.head.visible = B > 1.75; u.head.scale.setScalar(cl(k2 * 1.6)); u.head.position.y = 2.08 + (1 - k2) ** 2 * 1.2; // (the head on top)
-            u.face.scale.setScalar(k3); u.scarf.scale.setScalar(k3); u.armL.scale.setScalar(k3); u.armR.scale.setScalar(k3); // (coal, carrot, twigs, the scarf)
-            u.lids.visible = B > 3.1 && B < 3.24; // (it blinks…)
-            u.head.rotation.y = B > 3.05 ? Math.sin(((B - 3.05) / 0.55) * Math.PI * 2) * 0.45 : 0; // (…and looks round: alive)
-            if (B < 2.6 && Math.random() < dt * 16) {
-                const p = c.model.position, a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 1.2;
-                g.fx?.spark?.(_v.set(p.x + Math.cos(a) * r, p.y + 0.15, p.z + Math.sin(a) * r), 0xffffff, 0.14, _v2.set(-Math.cos(a) * r * 1.5, 0.8, -Math.sin(a) * r * 1.5), 0.6); // (the snow gathers in)
-            }
-            return;
-        }
-        if (!c._built) {
-            c._built = true;
-            u.base.scale.setScalar(1); u.base.rotation.x = 0;
-            for (const o of [u.mid, u.head, u.face, u.scarf, u.armL, u.armR]) { o.visible = true; o.scale.setScalar(1); }
-        }
-        const hop = c.moving ? Math.abs(Math.sin(t)) * 0.15 : 0;
-        u.base.position.y = 0.55 + hop; u.mid.position.y = 1.4 + hop; u.head.position.y = 2.08 + hop + Math.sin(t * 0.9) * 0.02;
-        const scared = c.moving && c.melting;
-        u.armL.rotation.z = scared ? -2.3 : -1.2; u.armR.rotation.z = scared ? 2.3 : 1.2; // (running from the heat: twigs up)
-        u.armR.rotation.x = Math.sin(t) * 0.25; u.armL.rotation.x = -Math.sin(t) * 0.25;
-        u.head.rotation.y = c.moving ? 0 : Math.sin(t * 0.45) * 0.4;
-        c.blinkT = (c.blinkT ?? 3) - dt;
-        if (c.blinkT <= -0.13) c.blinkT = 2.5 + Math.random() * 3.5;
-        u.lids.visible = c.blinkT < 0;
-        // the heat melts it smaller (its health is its snow)
-        const k = 0.5 + 0.5 * Math.max(0, c.hp) / c.max;
-        if (Math.abs(c.model.scale.x - k) > 0.004) c.model.scale.setScalar(k);
+        animateSnowman(c, u, t, dt, (...args) => this.game.fx?.spark?.(...args));
     }
 
     /** The queen speaks (coldly, majestically): words over her head, her voice if the villagers have voices. */
