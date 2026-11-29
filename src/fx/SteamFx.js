@@ -222,9 +222,10 @@ export class SteamBodies {
      * Every live puff of every hero (mine and the others': whoever's gaze goes through the steam sees through it — the author's rule)
      * as { x, y, z, t0, seed } into `out` (records are reused: no garbage per call). Returns `out`.
      */
-    gather(out, now = performance.now() / 1000) {
+    gather(out, now = performance.now() / 1000, owner) {
         let n = 0;
-        for (const b of this.bodies.values()) {
+        for (const [id, b] of this.bodies) {
+            if (owner != null && id !== owner) continue;
             for (let i = 0; i < SEE.OWNER_MAX; i++) {
                 const t0 = b.births[i];
                 if (now - t0 >= SEE.PUFF_LIFE) continue;

@@ -181,7 +181,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -213,7 +213,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:max=>inventory?.liquidateHeld(max),wandOwned:()=>!!inventory?.wandItem,liquidateGround,
   pressTerrain,applySubsidence,quakeTerrain,circleTerrain,totalTerrain,inspiriusTerrain,pose:()=>zns.live()?zns.raw:null,inventory:()=>inventory,flaskSand,
-  stitchMaterial,
+  stitchMaterial,seeMaterial,renderSee,qualityScale:()=>Q.scale,
   wallWorld:{
     floor:(x,z,y)=>caves?.floor(x,z,y+.35)??groundH(x,z),
     wet:(x,y,z)=>y<.04&&!!waterAt(x,z),
@@ -541,18 +541,25 @@ function sampleArr(arr,x,z){
   return (arr[i]*(1-tx)+arr[i+1]*tx)*(1-tz)+(arr[i+HM_N]*(1-tx)+arr[i+HM_N+1]*tx)*tz;
 }
 function surfaceDensity(x,y,z){return caves?caves.density(x,y,z):groundH(x,z)-y;}
-function stitchMaterial(x,y,z){
+function stitchMaterial(x,y,z,margin=.18){
   if(y<=0&&y>groundH(x,z)&&waterAt(x,z))return BLOCK.WATER;
-  const margin=.18;
   for(const town of village?.active||[])for(const part of town.candidates(x-margin,x+margin,z-margin,z+margin)){
     const {min,max}=part.bounds;
     if(!part.solid||part.broken||x<min.x-margin||x>max.x+margin||z<min.z-margin||z>max.z+margin||
         y<=min.y||y>=max.y||!town.inFootprint(part,x,z,margin))continue;
-    if(['wood','beam','plank','boards','planks'].includes(part.material))return BLOCK.PLANKS;
+    if(['wood','redWood','fadedWood','joinery','beam','plank','boards','planks'].includes(part.material))return BLOCK.PLANKS;
     if(part.material==='brick')return BLOCK.BRICK;
+    if(part.material==='thatch')return BLOCK.THATCH;
     return BLOCK.STONE;
   }
   return BLOCK.AIR;
+}
+function seeMaterial(x,y,z){
+  if(surfaceDensity(x,y,z)>.015)return spells.api.wallWorld.material(x,y,z);
+  const cells=spells.breakthrough.bins.get(Math.round(x)+':'+Math.round(z));
+  if(cells)for(const cell of cells)if(y>cell.minY&&y<cell.maxY)return cell.material;
+  const part=stitchMaterial(x,y,z,.015);
+  return part===BLOCK.WATER?BLOCK.AIR:part;
 }
 let originalHeights;
 function groundH(x,z,heights=HGT){return (Math.abs(x)<HM_HALF-2&&Math.abs(z)<HM_HALF-2)?heightTriangle(heights,HM_N,(x+HM_HALF)/HM_STEP,(z+HM_HALF)/HM_STEP):heightAnalytic(x,z);}
@@ -1682,6 +1689,17 @@ function resizePost(){
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight,false);
 }
 const _v=new V3();
+function renderSee(view){
+  const far=view.far;
+  view.far=camera.far;
+  view.updateProjectionMatrix();
+  renderer.render(skyScene,view);
+  view.far=far;
+  view.updateProjectionMatrix();
+  renderer.autoClear=false;
+  renderer.clearDepth();
+  renderer.render(scene,view);
+}
 function renderFrame(){
   const shk=spells.shake;let _cq=null;if(shk>0.01){_cq=camera.quaternion.clone();const t=U.uTime.value;camera.rotateX(Math.sin(t*61)*0.012*shk);camera.rotateY(Math.sin(t*47+1)*0.01*shk);camera.rotateZ(Math.sin(t*53+2)*0.008*shk);camera.updateMatrixWorld();}
   if(window.__camHook)window.__camHook(camera); // (close-up pictures for checks)
@@ -1708,6 +1726,7 @@ function renderFrame(){
     display=post.gustRT;
   }
   post.smaa.renderToScreen=true;post.smaa.render(renderer,null,display);
+  spells.visibleGodi?.render();
   if(_cq){camera.quaternion.copy(_cq);camera.updateMatrixWorld();}
 }
 

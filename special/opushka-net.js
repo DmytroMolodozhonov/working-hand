@@ -76,6 +76,7 @@ export class OpushkaNet {
             this.spells?.axis?.sync(id,net);
             this.spells?.pilbidrio?.sync(id,net);
             this.spells?.inspirius?.sync(id,net);
+            this.spells?.visibleGodi?.sync(id,net);
         });
         net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
@@ -324,6 +325,7 @@ export class OpushkaNet {
         if(m.t==='opnihilis'){this.spells?.nihilis?.message(m,net);return;}
         if(m.t==='opinspirius'){this.spells?.inspirius?.receive(m,net);return;}
         if(m.t==='oprescue'){this.spells?.wounds?.message(m,net);return;}
+        if(m.t==='opvisiblegodi'){this.spells?.visibleGodi?.receive(m,net);return;}
         if(m.t==='oppower'){this.spells?.powerReturn?.message(m,net);return;}
         if(m.t==='opdie'){this.spells?.die?.message(m,net);return;}
         if(m.t==='oppilbidrio'){this.spells?.pilbidrio?.message(m,net);return;}
@@ -426,6 +428,7 @@ export class OpushkaNet {
         if (!R) return;
         this.remotes.delete(id);
         this.spells?.invisibleClues.delete(id);
+        this.spells?.visibleGodi?.game.steam.clear(id);
         R.tag.removeFromParent(); R.tag.material.map?.dispose(); R.tag.material.dispose(); R.ice?.removeFromParent();
         if (R.rig) {
             R.rig.holder.removeFromParent();

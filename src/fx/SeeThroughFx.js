@@ -321,7 +321,8 @@ export class SeeThroughFx {
         r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = false; // (the sun's shadow stays as the main picture made it)
         r.setRenderTarget(this.rt);
         r.autoClear = true;
-        r.render(this.scene, c2);
+        if (this.game.renderSee) this.game.renderSee(c2);
+        else r.render(this.scene, c2);
         r.setRenderTarget(prevT);
         r.autoClear = auto;
         r.shadowMap.autoUpdate = sa; r.shadowMap.needsUpdate = sn;
@@ -357,7 +358,8 @@ export class SeeThroughFx {
         this.game.steam?.pause?.(true);
         r.setRenderTarget(this.rt);
         r.autoClear = true;
-        r.render(this.scene, c2);
+        if (this.game.renderSee) this.game.renderSee(c2);
+        else r.render(this.scene, c2);
         this.game.steam?.pause?.(false);
         r.setRenderTarget(prevT);
         r.autoClear = auto;
