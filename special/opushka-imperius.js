@@ -102,6 +102,7 @@ export class OpushkaImperius {
         api.player().vel.set(0, 0, 0);
         spells.releaseLift?.();
         spells.massLevitation?.release();
+        spells.airVortex?.stop('hurt');
         spells.waterball?.drop();
         for (const shield of spells.shields) if (!shield.sphere && shield.by === data.by) shield.dead = true;
         spells.flySpell?.flight.reset();

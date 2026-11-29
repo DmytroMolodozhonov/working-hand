@@ -148,6 +148,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { AirDistortion } from '../src/fx/AirDistortion.js';
 import { OpushkaNet } from './opushka-net.js';
 import { limbsSpeed } from './opushka-sever.js';
+import { KEY_SPELL, normalizeElement } from '../src/game/HeroElement.js';
 import { OpushkaSpells, HERO } from './opushka-spells.js';
 import { INSP, craterSphere } from '../src/game/Inspirius.js';
 import { pressSurface } from './opushka-drawdown.js';
@@ -180,9 +181,10 @@ import { caveGeometry, terrainIndex, waterGeometry } from './opushka-mesh.js';
 import { axisPresetPhase, axisSun } from './opushka-axis.js';
 const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
+const heroElement=normalizeElement(zns.set.config.hero?.element);
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -211,7 +213,8 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   learning:()=>[...learnedScrolls],
   restoreLearning:keys=>{learnedScrolls.clear();for(const key of keys)if(typeof key==='string')learnedScrolls.add(key);},
   heroLook:()=>zns.set.config.characterLook,makeDeathAvatar,
-  knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
+  element:()=>heroElement,
+  knows:(name)=>CREATIVE||KEY_SPELL[heroElement]===name||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:max=>inventory?.liquidateHeld(max),wandOwned:()=>!!inventory?.wandItem,liquidateGround,
   pressTerrain,applySubsidence,quakeTerrain,circleTerrain,totalTerrain,inspiriusTerrain,pose:()=>zns.live()?zns.raw:null,inventory:()=>inventory,flaskSand,
@@ -1825,11 +1828,12 @@ function updatePlayer(dt){
   }
   if(player.landT>0.1)target.multiplyScalar(0.4);
   if(charRig?.limp){
+    spells.airVortex?.stop('hurt');
     spells.featherfall=false;spells.waterWalk=null;player.fallTop=null;
     spells.flySpell?.flight.reset();player.magicTilt=0;player.magicMoving=false;
     player.flying=false;wingFlight?.land();stepLimp(charRig,bodyWorld,dt,player);
   }else{
-  player.vel.lerp(target,1-Math.exp(-dt*(player.swimming?2.8:player.grounded?(len>0?5:7):0.7)));
+  player.vel.lerp(target,1-Math.exp(-dt*(player.swimming?2.8:player.grounded||spells.airVortex?.busy?(len>0?5:7):0.7)));
   const beforeFly=wingFlight?.state.air;
   const floor=wingFlight||spells.flySpell?.flight.busy?bodyWorld.floor(player.pos.x,player.pos.z,player.pos.y+.29):player.pos.y;
   const magic=dt>0?spells.flySpell?.step(dt,player,player.pos.y-floor):null;
@@ -1842,7 +1846,7 @@ function updatePlayer(dt){
     player.vel.set(-Math.sin(player.yaw)*magic.forward,0,-Math.cos(player.yaw)*magic.forward);
   }else if(player.magicMoving||spells.flySpell?.flight.busy)player.flying=false;
   player.magicMoving=!!magic;
-  if(!magic&&wingFlight&&dt>0&&!away){
+  if(!magic&&wingFlight&&dt>0&&!away&&!spells.airVortex?.busy){
     const st=wingFlight.step(dt,performance.now(),{pose:cam?zns.raw:null,at:zns.at,pitch:player.pitch,alt:player.pos.y-floor,
       ground:player.grounded?Math.hypot(player.vel.x,player.vel.z):0,boost:flightBoost,blocked:player.locked||player.swimming});
     flightBoost=false;
@@ -1891,9 +1895,12 @@ function updatePlayer(dt){
   const g=heldByWater?surface:solidGround;
   const wasSwimming=player.swimming;
   player.swimming=!heldByWater&&!!wets&&outdoors<-0.73&&p.y<-0.60&&p.y>=outdoors-0.25;
-  if(!away&&limbsSpeed(charRig)===1&&((!AUTO&&keys.Space)||joy.jump)&&player.grounded&&playing&&!player.locked&&player.landT<0.05&&!player.jumpPrep){player.jumpPrep=1e-4;joy.jump=false;}
+  if(!away&&!spells.airVortex?.busy&&limbsSpeed(charRig)===1&&((!AUTO&&keys.Space)||joy.jump)&&player.grounded&&playing&&!player.locked&&player.landT<0.05&&!player.jumpPrep){player.jumpPrep=1e-4;joy.jump=false;}
   if(player.jumpPrep>0){player.jumpPrep+=dt;if(player.jumpPrep>=0.14){const hs=Math.hypot(player.vel.x,player.vel.z);player.jumpPrep=0;player.fallEntry=null;player.fallTop=player.pos.y;player.airStyle=hs>2.6?'leap':'tuck';player.vy=4.5+hs*0.12;player.grounded=false;audio.step(2,true);}}
-  if(heldByWater&&p.y<g-.015&&player.vy<=0&&!player.jumpPrep){
+  if(spells.airVortex?.step(dt,player,wets&&outdoors<0&&p.y>outdoors-.7?Math.max(g,0):g,head)){
+    player.flying=false;
+    joy.jump=false;
+  }else if(heldByWater&&p.y<g-.015&&player.vy<=0&&!player.jumpPrep){
     p.y=dt>0?lerp(p.y,g,1-Math.exp(-dt*9)):g;
     player.grounded=true;player.vy=0;
     spells.featherfall=false;player.fallTop=null;player.fallEntry=null;
@@ -2552,7 +2559,7 @@ function animateMannequin(c,dt,speed,P){
   const accF=c.acc.dot(fwd),turn=wrapA(fy-c.prevYaw)/dt;c.prevYaw=fy;
   const crouch=spr(c.crouch,P.crouch?1:0,dt,2.2,0.9);
   const prep=spr(c.prep,P.jumpPrep>0?1:0,dt,9,0.8);
-  const air=spr(c.air,P.grounded?0:1,dt,5,0.9);
+  const air=spr(c.air,P.grounded||P.airVortex?0:1,dt,5,0.9);
   const run=clamp((speed-2.0)/2.4,0,1),move=clamp(speed/0.7,0,1);
   const stride=lerp(1.3,2.75,run)*lerp(1,0.75,crouch),beta=lerp(0.6,0.36,run);
   const footFloor=(x,z)=>{
