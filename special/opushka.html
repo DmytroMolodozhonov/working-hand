@@ -179,7 +179,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -201,7 +201,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   },
   airGust:(...args)=>airFx.gust(...args),blowItems:push=>inventory?.blowLoose(push),
   fallResident:(state,dir,force)=>tipAvatar(state.rig,state,dir,force),liftFloor:(x,z,y)=>bodyWorld.floor(x,z,y),
-  flourishFloor,breathHud,skyOpen:point=>stormCeiling(point)==null,stormCeiling,stormTint,stormWindow,sunDirection:()=>sunDir,
+  flourishFloor,breathHud,skyOpen:point=>stormCeiling(point)==null,stormCeiling,stormTint,stormWindow,sunDirection:()=>sunDir,heliosLight:applyHeliosLight,
   invisibleAppearance:()=>[charRoot,charCustom?.wrap,inventory?.held.L?.model,inventory?.held.R?.model],
   knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
@@ -1006,7 +1006,9 @@ function buildSky(){
   const clouds=new THREE.Mesh(cg,cloudMat);clouds.renderOrder=-1;clouds.frustumCulled=false;skyScene.add(clouds);
   pmrem=new THREE.PMREMGenerator(renderer);
 }
-const sunDir=new V3();
+const sunDir=new V3(),lightDir=new V3(),ordinarySun=new THREE.Color();
+const heliosSun=new THREE.Color(1,.93,.79),heliosFog=new THREE.Color(.57,.68,.79);
+let heliosIntensity=0;
 let stormStrength=0;
 function stormWindow(direction,k,span=1){
   if(!cloudMat)return;
@@ -1040,11 +1042,43 @@ function stormCeiling(point){
     if(box.minY>=y+.24)ceiling=Math.min(ceiling??Infinity,box.maxY);
   return ceiling;
 }
+function applyHeliosLight(light){
+  if(!light&&!heliosIntensity)return;
+  heliosIntensity=light?.k??0;
+  const k=heliosIntensity;
+  lightDir.copy(sunDir);
+  if(light)lightDir.lerp(light.dir,k).normalize();
+  U.uSunDirW.value.copy(lightDir);
+  sun.color.copy(ordinarySun).lerp(heliosSun,k);
+  sun.intensity=lerp(T.sunI*(1-.73*stormStrength),8.2,k);
+  scene.environmentIntensity=lerp(T.env*(1-.27*stormStrength),1.26,k);
+  const clouds=cloudMat.uniforms;
+  clouds.uSunDir.value.copy(lightDir);
+  clouds.uSunCol.value.copy(sun.color).multiplyScalar(lerp((1.1+FOG.away.r*.8)*(1-.72*stormStrength),1.58,k));
+  clouds.uAmb.value.copy(FOG.zen).lerp(FOG.away,.6).multiplyScalar(1-.32*stormStrength).lerp(heliosFog,k);
+  const skyLight=sky.material.uniforms;
+  skyLight.sunPosition.value.copy(lightDir);
+  skyLight.turbidity.value=lerp(T.turb,TOD.noon.turb,k);
+  skyLight.rayleigh.value=lerp(T.ray,TOD.noon.ray,k);
+  if(post){
+    const uni=post.fin.uniforms;
+    uni.uFogD.value=lerp(T.fogD,TOD.noon.fogD,k);
+    uni.uFogAway.value.copy(FOG.away).lerp(heliosFog,k);
+    uni.uFogSun.value.copy(FOG.sun).lerp(heliosFog,k);
+    uni.uSunCol.value.copy(sun.color);
+    uni.uExposure.value=lerp(T.exp,TOD.noon.exp,k);
+    post.rays.uniforms.uSunCol.value.copy(sun.color).multiplyScalar(lerp(T.rays,.75,k));
+  }
+  if(impMat){
+    impMat.uniforms.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity/Math.PI);
+    impMat.uniforms.uAmb.value.copy(FOG.ambient).lerp(heliosFog,k).multiplyScalar(scene.environmentIntensity*.95);
+  }
+}
 function applyTOD(){
   const el=T.el*Math.PI/180,az=T.az*Math.PI/180;sunDir.set(Math.cos(el)*Math.sin(az),Math.sin(el),Math.cos(el)*Math.cos(az)).normalize();
   const su=sky.material.uniforms;su.turbidity.value=T.turb;su.rayleigh.value=T.ray;su.mieCoefficient.value=T.mie;su.mieDirectionalG.value=T.g;su.sunPosition.value.copy(sunDir);
-  U.uSunDirW.value.copy(sunDir);
-  const sc=sunColorFor(T.el);sun.color.copy(sc);sun.intensity=T.sunI;
+  lightDir.copy(sunDir);U.uSunDirW.value.copy(sunDir);
+  const sc=ordinarySun.copy(sunColorFor(T.el));sun.color.copy(sc);sun.intensity=T.sunI;
   // env map (sky only, without clouds)
   const cl=skyScene.children[1];cl.visible=false;sky.scale.setScalar(500);
   if(envRT)envRT.dispose();envRT=pmrem.fromScene(skyScene,0,0.1,1000);scene.environment=envRT.texture;scene.environmentIntensity=T.env;
@@ -1576,8 +1610,8 @@ function renderFrame(){
   renderer.setRenderTarget(post.rt);renderer.render(skyScene,camera);
   renderer.autoClear=false;renderer.clearDepth();renderer.render(scene,camera);renderer.autoClear=true;
   // god rays
-  _v.copy(camera.position).addScaledVector(sunDir,1000).project(camera);
-  const facing=camera.getWorldDirection(new V3()).dot(sunDir);
+  _v.copy(camera.position).addScaledVector(lightDir,1000).project(camera);
+  const facing=camera.getWorldDirection(new V3()).dot(lightDir);
   post.rays.uniforms.uSun.value.set(_v.x*0.5+0.5,_v.y*0.5+0.5,smooth(0.0,0.35,facing));post.rays.uniforms.uAspect.value=camera.aspect;
   post.rays.uniforms.tScene.value=post.rt.texture;post.rays.uniforms.tDepth.value=post.rt.depthTexture;pass(post.rays,post.raysRT);
   // bloom
@@ -1621,7 +1655,7 @@ function updateTrees(){
   U.uCameraLOD.value.copy(camera.position);
   camera.updateMatrixWorld();
   projM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(projM);
-  const cnt=new Uint32Array(VARIANTS);const sl=Math.min(80,20/Math.max(0.12,Math.tan(T.el*Math.PI/180)));shadowVec.set(-sunDir.x,0,-sunDir.z).normalize().multiplyScalar(sl);
+  const cnt=new Uint32Array(VARIANTS);const sl=Math.min(80,20/Math.max(.12,lightDir.y/Math.max(.001,Math.hypot(lightDir.x,lightDir.z))));shadowVec.set(-lightDir.x,0,-lightDir.z).normalize().multiplyScalar(sl);
   const cp=camera.position;
   for(const i of nearList){if(FELL[i])continue;const v=TV[i],tv=treeVar[v];if(cnt[v]>=tv.cap)continue;const s=TS[i];const hh=tv.g.H*s;
     const dx=TX[i]-cp.x,dz=TZ[i]-cp.z;let vis=dx*dx+dz*dz<900;
@@ -1645,7 +1679,7 @@ function updateShadow(){
   const texel=Q.shadowR*2/Q.shadow;const lz=sunDir.clone().negate(),lx=new V3().crossVectors(YAX,lz).normalize(),ly=new V3().crossVectors(lz,lx);
   const a=Math.round(center.dot(lx)/texel)*texel,b=Math.round(center.dot(ly)/texel)*texel,cz=center.dot(lz);
   const snapped=lx.multiplyScalar(a).addScaledVector(ly,b).addScaledVector(lz,cz);
-  sun.target.position.copy(snapped);sun.position.copy(snapped).addScaledVector(sunDir,400);sun.target.updateMatrixWorld();
+  sun.target.position.copy(snapped);sun.position.copy(snapped).addScaledVector(lightDir,400);sun.target.updateMatrixWorld();
 }
 
 /* ============================== PLAYER ============================== */
