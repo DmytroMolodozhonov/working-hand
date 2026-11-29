@@ -61,7 +61,7 @@ export class OpushkaSunRay extends SunRay {
     }
 
     publish(mode,data={}) {
-        this.api.net()?.send({t:'opsunray',mode,...data});
+        this.api.net()?.send({t:'opsunray',mode,by:this.spells._myId(),...data});
     }
 
     cancel(why='stop') {
@@ -88,7 +88,7 @@ export class OpushkaSunRay extends SunRay {
             }
         }
         const by=net.isHost?m.from:m.by;
-        if(!by||net.isClient&&m.from!=='H')return;
+        if(!by||by===this.spells._myId()||net.isClient&&m.from!=='H')return;
         if(m.mode==='stop'){
             this.stopBy(by);
             this.remoteCharges.delete(by);
