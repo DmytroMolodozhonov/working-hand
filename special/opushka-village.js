@@ -1,6 +1,7 @@
 import { limbsSpeed } from './opushka-sever.js';
 import { inRuin } from '../src/world/Ruin.js';
 import * as THREE from 'three';
+import { wardFaded, wardDepthMaterial } from './opushka-ward-fade.js';
 import { furnishPlayerHouse } from './opushka-house-upper.js';
 import { createRng } from '../src/core/math.js';
 import { darkMageLevel, wizardDetects } from '../src/game/DarkMagic.js';
@@ -172,6 +173,7 @@ export class OpushkaVillage {
             castleShadow: material(0x8d8679, rubble), marketCloth: material(0xc0a883),
             glass: new THREE.MeshPhysicalMaterial({ color: 0xe2ece5, roughness: 0.11, metalness: 0.15,
                 transparent: true, opacity: 0.19, depthWrite: false, envMapIntensity: 0.65, side: THREE.DoubleSide }) };
+        for(const mat of Object.values(buildingMaterials))wardFaded(mat);
         }
         this.materials=buildingMaterials;
         const firstId=id*100;
@@ -204,6 +206,7 @@ export class OpushkaVillage {
             else uv.setXY(i, u * width / 2.9, v * height / 2.9);
         }
         const mesh = new THREE.Mesh(geometry, this.materials[material]);
+        mesh.customDepthMaterial=wardDepthMaterial();
         const yaw=home.yaw||0,c=Math.cos(yaw),s=Math.sin(yaw);
         mesh.position.set(home.x+x*c+z*s,home.y+y,home.z+z*c-x*s);
         mesh.rotation.set(opts.pitch || 0, opts.turn || 0, opts.angle || 0);
@@ -777,6 +780,7 @@ export class OpushkaVillage {
             return;
         }
         const combined=batch.combined=new THREE.Mesh(geometry,model.material);
+        combined.customDepthMaterial=model.customDepthMaterial;
         combined.castShadow=model.castShadow;
         combined.receiveShadow=model.receiveShadow;
         this.api.scene.add(combined);

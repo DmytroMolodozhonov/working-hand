@@ -5,7 +5,7 @@ import { elementK } from '../src/game/HeroElement.js';
 
 const V3=Vector3,up=new V3(0,1,0),point=new V3();
 const safePoint=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);
-const wardOps=new Set(['new','set','grow','grant','feed']);
+const wardOps=new Set(['new','set','grow','grant','feed','inv','vis']);
 
 export class OpushkaHouseWards extends HouseWards {
     constructor(spells) {
@@ -105,6 +105,9 @@ export class OpushkaHouseWards extends HouseWards {
         if(!Number.isFinite(need))need=Math.hypot(width,depth)*.5;
         return {house:{c,floor:y,need},at:hit.p};
     }
+
+    // The heightfield is already the land behind the disappearing house.
+    _makeDisc() { return null; }
 
     _groundY(c,r) {
         const heights=[];
