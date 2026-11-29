@@ -49,6 +49,15 @@ test('the complete English Hellfire incantation is recognized as one phrase', ()
     }
 });
 
+test('Water Vortex Super Maxima keeps every word of the English incantation', () => {
+    for (const phrase of ['Water Vortex Super Maxima', 'вотер вортекс супер максима']) {
+        const result = spellPhrase(phrase);
+        assert.equal(result.name, 'WaterVortexSuperMaxima');
+        assert.equal(result.ok, true);
+    }
+    assert.equal(spellPhrase('I said Water Vortex Super Maxima').ok, false);
+});
+
 test('the journal line tells what was heard, which spell and why it did not work', () => {
     const line = formatEntry({ at: new Date(2026, 0, 1, 12, 3, 4), text: 'бомбардо', isFinal: true, meta: { native: true, sure: true, snr: 7, fit: 0.4 },
         spell: 'Бомбардо', ok: false, why: 'занято: вы держите «Левиоса» — сначала «стоп» (концентрация)' });

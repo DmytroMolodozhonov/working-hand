@@ -67,6 +67,7 @@ import { OpushkaWaterVortex } from './opushka-water-vortex.js';
 import { OpushkaFireSerpent } from './opushka-fire-serpent.js';
 import { OpushkaTornado } from './opushka-tornado.js';
 import { OpushkaWaterPart } from './opushka-water-part.js';
+import { OpushkaWaterStorm } from './opushka-water-storm.js';
 import { OpushkaGroundVortex } from './opushka-ground-vortex.js';
 import { OpushkaSnowman } from './opushka-snowman.js';
 import { SoundManager } from '../src/audio/SoundManager.js';
@@ -192,6 +193,7 @@ export const SPELLS = {
     FireSerpent: {ru:'Serpent',kind:'context'},
     Tornado: {ru:'Tornado',kind:'context'},
     WaterPart: {ru:'Aquadivide',kind:'context'},
+    WaterVortexSuperMaxima: {ru:'Water Vortex Super Maxima',kind:'context'},
     ShardDuel: {ru:'Осколок льда',kind:'bolt',color:0xa9dcff,core:0xffffff,speed:26,size:.055,hp:DAMAGE.ShardDuel,push:3,toss:1,duelReach:true},
     GroundShield: {ru:'Shield',kind:'earthVortex'},
     Attack: {ru:'Атак',kind:'context'},
@@ -428,7 +430,7 @@ export class OpushkaSpells {
         if(spoken==='GroundShield'&&final&&!this.imperius?.busy&&this.massLevitation?.shield())return;
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -509,6 +511,8 @@ export class OpushkaSpells {
         return out;
     }
 
+    waterStormSystem() {return this.waterStorm??=new OpushkaWaterStorm(this);}
+
     /** I cast (voice or key). */
     cast(name,boost=false) {
         if(name==='ShardDuel')return;
@@ -527,6 +531,9 @@ export class OpushkaSpells {
         }
         if(this.waterPart?.mine&&name!=='WaterPart'&&!mayCast('WaterPart',name,{element:this.api.element?.()})){
             this.api.hud('Сначала отпустите воду командой «Стоп»');return;
+        }
+        if(this.waterStorm?.state&&!mayCast('WaterStorm',name,{element:this.api.element?.()})){
+            this.api.hud('Сначала отпустите водяную бурю командой «Стоп»');return;
         }
         if(this.electrum.mine&&!['Lumos','LumosMaxima','LumosFlashlight','LumosAhead','LumosFollowing','Nox','Stop'].includes(name)){
             this.api.hud('Сначала отпустите удерживаемую молнию командой «Стоп»');
@@ -610,6 +617,11 @@ export class OpushkaSpells {
         if(name==='WaterPart'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите Aquadivide со свитка');
             else this.waterPart.cast();
+            return;
+        }
+        if(name==='WaterVortexSuperMaxima'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите Water Vortex Super Maxima со свитка');
+            else this.waterStormSystem().cast(true);
             return;
         }
         if(name==='Maxima'){this.castMaxima();return;}
@@ -1175,6 +1187,7 @@ export class OpushkaSpells {
             return this.api.standSpell?.()||false;
         }
         if(name==='Stop'){
+            if(this.waterStorm?.sayStop()==='mana')return true;
             this.electrum?.end(this._myId(),true);
             if(this.sectura)this.sectura.armed=null;
             this.visibleGodi?.stop();
@@ -2018,6 +2031,7 @@ export class OpushkaSpells {
         this.fireSerpent?.update(dt);
         const hadWaterVortex=this.waterVortex?.update(dt);
         const hadWaterPart=this.waterPart?.update(dt);
+        const hadWaterStorm=this.waterStorm?.update(dt);
         this.pilbidrio?.ageBodies(dt);
         this.drawdown?.update(dt);
         this.flasks?.update(dt);
@@ -2058,7 +2072,7 @@ export class OpushkaSpells {
         if(hadGods||this.shields.some(sh=>sh.gods))this.godsShield.update(dt);
         const heldLightning=!!this.electrum.mine;
         this.electrum.update(dt);
-        if(!heldLightning&&!this.die?.fighting()&&!hadGods&&!this.featherfall&&!this.waterWalk&&!this.followLight&&!this.drawdown?.mine&&!this.helios?.on&&!this.visibleGodi?.on&&!wasInvisible&&!hadServants&&!this.brainrot?.mine&&!hadImperius&&!this.imperius?.mine&&!hadAlive&&!this.alive?.mine&&!hadMassLift&&!this.massLevitation?.mine&&!this.airVortex?.active&&!hadGroundVortex&&!hadWaterVortex&&!hadWaterPart&&!hadShards&&!hadFireVortex)this.mana=Math.min(this.maxMana,this.mana+dt);
+        if(!heldLightning&&!this.die?.fighting()&&!hadGods&&!this.featherfall&&!this.waterWalk&&!this.followLight&&!this.drawdown?.mine&&!this.helios?.on&&!this.visibleGodi?.on&&!wasInvisible&&!hadServants&&!this.brainrot?.mine&&!hadImperius&&!this.imperius?.mine&&!hadAlive&&!this.alive?.mine&&!hadMassLift&&!this.massLevitation?.mine&&!this.airVortex?.active&&!hadGroundVortex&&!hadWaterVortex&&!hadWaterPart&&!hadWaterStorm&&!hadShards&&!hadFireVortex)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {
             sh.t += dt; this._placeShield(sh); sh.mesh.material.uniforms.uTime.value = this.api.U.uTime.value;
             const fade = Math.min(1, sh.t * 6) * (1 - clamp((sh.t - sh.life + 0.6) / 0.6, 0, 1));

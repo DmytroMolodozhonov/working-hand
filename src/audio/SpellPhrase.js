@@ -167,6 +167,11 @@ export function closeTo(name, words) {
     return SAID_BY.has(name) ? null : 'other';
 }
 
+const EXACT_LATIN = {
+    Hellfire: 'let the hellfire come',
+    WaterVortexSuperMaxima: 'water vortex super maxima',
+};
+
 /**
  * Is the phrase the spell itself?
  * @param {string} text   what was heard
@@ -185,9 +190,9 @@ export function spellPhrase(text, { final = true, match = matchSpell } = {}) {
     // where the spell's own words are: one of its ways of saying it — else the fewest words in a row that
     // still name it (then they must be its Russian name, or English)
     const info = {};
-    const fullHellfire = name === 'Hellfire' && words.join(' ') === 'let the hellfire come';
-    let span = fullHellfire ? [0, words.length - 1] : saidAt(name, words, info);
-    let close = fullHellfire ? 'latin' : span ? 'said' : null;
+    const exactLatin = words.join(' ') === EXACT_LATIN[name];
+    let span = exactLatin ? [0, words.length - 1] : saidAt(name, words, info);
+    let close = exactLatin ? 'latin' : span ? 'said' : null;
     if (span) out.said = info.way; // (which way of saying it: {phrase, canonical})
     if (!span) {
         span = [0, words.length - 1];

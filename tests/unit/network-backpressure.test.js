@@ -41,6 +41,18 @@ test('the serpent sends bites and stops in order while replacing its old poses',
     } finally { conn._outbox?.dispose(); }
 });
 
+test('a water storm keeps the last position before its flood event', () => {
+    const { net, conn, sent, drain } = link();
+    try {
+        const message = { t: 'opwaterstorm', from: 'H', by: 'a' };
+        for (let i = 0; i < 200; i++) net._sendConn(conn, { ...message, s: [i] });
+        net._sendConn(conn, { ...message, s: null });
+        assert.equal(conn._outbox.states.size, 0);
+        drain();
+        assert.deepEqual(sent.map(m => m.s), [[199], null]);
+    } finally { conn._outbox?.dispose(); }
+});
+
 test('throttled large messages preserve their complete piece order and causal event order', () => {
     const { net, conn, sent } = link(), receiver = new Network(), incoming = [];
     // Reassembly belongs to one connection, including all its pieces.
