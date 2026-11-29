@@ -1256,6 +1256,29 @@ export class OpushkaVillage {
         original.traverse(child=>child.geometry?.dispose());
     }
 
+    ruinRing(center, inner, outer, range, caster) {
+        const affected=new Set();
+        for(const part of this.candidates(center.x-outer,center.x+outer,center.z-outer,center.z+outer)){
+            if(part.broken||part.ironGuard)continue;
+            const at=part.bounds.getCenter(new V3());
+            const distance=Math.hypot(at.x-center.x,at.z-center.z);
+            if(distance<inner||distance>=outer||Math.abs(at.y-center.y)>18)continue;
+            const near=1-distance/range;
+            if((part.material.startsWith('castle')||part.material==='stone')&&part.bounds.max.y<part.home.y+.33+1.25*(1-near))continue;
+            if(!affected.has(part.home.id))this.witnessDamage(at,part,caster);
+            affected.add(part.home.id);
+            this.breakPiece(part,center);
+        }
+        for(const id of affected){
+            const parts=this.byHome.get(id)||[];
+            for(const part of parts)if(!part.broken&&part.supports&&!part.ironGuard&&this.unsupported(part))this.queueCollapse(part,center);
+            const home=this.homes.find(h=>h.id===id);
+            if(home)home.ruined=!parts.some(part=>part.roof&&!part.broken);
+        }
+        for(const batch of this.dirtyBatches)this.rebuildBatch(batch);
+        this.dirtyBatches.clear();
+    }
+
     liquidatePart(part, point, caster, max) {
         if(part.broken||this.stalls.some(stall=>stall.counter===part))return false;
         const door=this.doors.find(d=>d.part===part);
@@ -1772,6 +1795,10 @@ export class OpushkaSettlements {
         const alarms=new Set();
         for(const town of this.active)for(const id of town.blast(p,power,radius,visited,caster))alarms.add(id);
         return alarms;
+    }
+
+    ruinRing(p,inner,outer,range,caster) {
+        for(const town of this.active)town.ruinRing(p,inner,outer,range,caster);
     }
 
     update(dt,p) {
