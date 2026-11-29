@@ -74,7 +74,7 @@ export class OpushkaNet {
             this.spells?.axis?.sync(id,net);
             this.spells?.pilbidrio?.sync(id,net);
         });
-        net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
+        net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
         addEventListener('beforeunload', () => { try { net.sayGoodbye(); net.leave(); } catch (e) { /* ignore */ } });
         try {
@@ -314,6 +314,7 @@ export class OpushkaNet {
         if(net.isHost&&m.t==='opwhirl-finish'&&m.from){this.spells?.whirl?.resolve(m.from,m);return;}
         if(net.isClient&&m.from==='H'&&m.t==='opwhirl'){this.spells?.whirl?.receive(m);return;}
         if (net.isClient && m.from === 'H' && m.t === 'opclash') { this.spells?.netClash(m); return; }
+        if(m.t==='oppower'){this.spells?.powerReturn?.message(m,net);return;}
         if(m.t==='opdie'){this.spells?.die?.message(m,net);return;}
         if(m.t==='oppilbidrio'){this.spells?.pilbidrio?.message(m,net);return;}
         if(m.t==='opelectrum'){this.spells?.electrum?.message(m,net);return;}

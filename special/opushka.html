@@ -205,6 +205,9 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   flourishFloor,breathHud,skyOpen:point=>stormCeiling(point)==null,stormCeiling,stormTint,stormWindow,sunDirection:()=>sunDir,heliosLight:applyHeliosLight,
   axisPhase:()=>axisPhase??baseAxisPhase(todKey),setAxisPhase,savedAxisPhase:()=>axisPhase,
   invisibleAppearance:()=>[charRoot,charCustom?.wrap,inventory?.held.L?.model,inventory?.held.R?.model],
+  learning:()=>[...learnedScrolls],
+  restoreLearning:keys=>{learnedScrolls.clear();for(const key of keys)if(typeof key==='string')learnedScrolls.add(key);},
+  heroLook:()=>zns.set.config.characterLook,makeDeathAvatar,
   knows:(name)=>CREATIVE||!requiredScrolls.has(teachKey(name))||learnedScrolls.has('s:'+teachKey(name)),
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:max=>inventory?.liquidateHeld(max),wandOwned:()=>!!inventory?.wandItem,liquidateGround,
@@ -2750,6 +2753,19 @@ async function restoreCharacter(){try{const db=await idb();const files=await new
 /** A friend's wizard (multiplayer): the same body as mine, with its own bones, cape, fingers and wand; P — his pose from the net. */
 async function buildAvatar(hand,profile,light,seed){const rig=await buildMannequin(hand,profile,light,seed);const holder=new THREE.Group();holder.add(rig.root);rig.holder=holder;scene.add(holder);return rig;}
 function animateAvatar(rig,dt,speed,P){rig.holder.position.copy(P.pos);rig.holder.rotation.y=P.faceYaw;animateMannequin(rig,dt,speed,P);}
+async function makeDeathAvatar(record){
+  const rig=await buildAvatar(record.hand==='L'?'L':'R',heroProfile(record.look),true);
+  for(const fingers of Object.values(rig.fingers)){
+    if(fingers.wand)fingers.wand.visible=false;
+    fingers.grip=null;
+  }
+  const state={pos:new V3(...record.p),vel:new V3(),vy:0,faceYaw:record.yaw,grounded:false,view:'third'};
+  rig.holder.position.copy(state.pos);rig.holder.rotation.y=state.faceYaw;rig.holder.updateMatrixWorld(true);
+  tumble(rig,RP,new V3(0,-.1,0),new V3(Math.sin(state.faceYaw),0,Math.cos(state.faceYaw)),2,false,true);
+  for(let i=0;i<54;i++)stepLimp(rig,bodyWorld,1/60,state);
+  drawLimp(rig);
+  return rig.holder;
+}
 async function buildCharacter(){charRig=await buildMannequin(wandHand,heroProfile(zns.set.config.characterLook),false,1337,opushkaWand(savedState?.gear?.wand||zns.set.config.wandLook));charRoot.add(charRig.root);scene.add(charRoot);}
 function makePocket(){
   const uiAudio={enabled:true,sounds:{},get context(){return audio.ctx;},

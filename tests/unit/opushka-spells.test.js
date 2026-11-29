@@ -367,6 +367,7 @@ test('Pilbidrio carries the former mana only into the victim’s bones at the le
     const position = new Vector3(2, 4, 6);
     const spells = {
         _myId: () => 'H', _seq: 0, me: { hp: 81, dead: 0 }, maxMana: 970,
+        captureLegacy() { return { maxMana: this.maxMana, firstSpells: [...this.successes] }; },
         successes: new Set(['Jolt']), _wandLampOff: () => {}, sound: () => {},
         _damage(amount) {
             this.me.hp = Math.max(0, this.me.hp - amount);

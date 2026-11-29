@@ -1,8 +1,8 @@
 import { Vector3 } from 'three';
-import { dropSpot, skeletonModel } from '../src/game/Death.js';
+import { DEATH, dropSpot, skeletonModel } from '../src/game/Death.js';
 import { StrongMagic } from '../src/game/StrongMagic.js';
 import { STRONG, pilbidrioBursts } from '../src/game/StrongSpells.js';
-import { ITEM_INFO } from '../src/game/ItemTypes.js';
+import { ITEM_INFO, disposeModel } from '../src/game/ItemTypes.js';
 import { WEAPON_SPECS } from '../src/entities/WeaponModels.js';
 
 const DAMAGE=STRONG.Pilbidrio.dmg;
@@ -86,39 +86,80 @@ export class OpushkaPilbidrio {
             spells._damage(amount,by);
             return;
         }
-        const {pos,faceYaw}=api.player();
+        this.recordDeath('bones');
+        spells.me.burst=true;
+        spells._damage(DAMAGE,by);
+    }
+
+    recordDeath(stage) {
+        const {spells,api}=this,{pos,faceYaw}=api.player();
         const base=pos.clone();
         const floor=api.liftFloor?.(base.x,base.z,base.y+.5);
         if(Number.isFinite(floor))base.y=floor;
-        this.burstAt(pos,'flesh');
+        if(stage==='bones')this.burstAt(pos,'flesh');
         const owner=spells._myId();
         const id=owner+':bones:'+Date.now().toString(36)+':'+(++spells._seq);
-        const legacy={maxMana:spells.maxMana,firstSpells:[...spells.successes]};
-        const data={id,owner,p:base.toArray(),yaw:faceYaw};
-        this.addBones(data,legacy);
+        const legacy=spells.captureLegacy();
+        const data={id,owner,p:base.toArray(),yaw:faceYaw,stage,look:api.heroLook?.(),hand:api.wandHand?.(),hasPower:!!legacy};
+        if(!this.addBones(data,legacy))return false;
         const inventory=api.inventory?.(),gear=inventory?.takeDeathGear()||[];
         spells.me.wandOut=null;
         spells._wandLampOff();
         this.dropGear(data,gear);
-        spells.me.burst=true;
-        spells._damage(DAMAGE,by);
         api.net()?.send({t:'oppilbidrio',mode:'bones',d:data,burst:pos.toArray(),gear});
-    }
-
-    addBones({id,owner,p,yaw},legacy=null) {
-        if(typeof id!=='string'||typeof owner!=='string'||id.length>160||!id.startsWith(owner+':bones:')||
-            !point(p)||!Number.isFinite(yaw)||this.bones.has(id))return false;
-        const model=skeletonModel();
-        model.position.fromArray(p);
-        model.rotation.y=yaw;
-        model.scale.setScalar(.61);
-        this.api.scene.add(model);
-        this.bones.set(id,{id,owner,p,yaw,legacy,model});
         return true;
     }
 
+    addBones({id,owner,p,yaw,stage,age,look,hand,seal,spent,hasPower},legacy=null) {
+        if(typeof id!=='string'||typeof owner!=='string'||id.length>160||!id.startsWith(owner+':bones:')||
+            !point(p)||!Number.isFinite(yaw)||this.bones.has(id))return false;
+        const body=stage==='body';
+        const bone={id,owner,p,yaw,stage:body?'body':'bones',age:Number.isFinite(age)?Math.max(0,age):body?0:DEATH.BODY_S,look,hand,
+            legacy:spent?null:legacy,hasPower:!spent&&!!(legacy||hasPower),seal:seal||null,spent:!!spent,model:null};
+        this.bones.set(id,bone);
+        if(bone.stage==='body'&&bone.age<DEATH.BODY_S&&this.api.makeDeathAvatar){
+            this.api.makeDeathAvatar(bone).then(model=>{
+                if(bone.stage==='body')bone.model=model;
+                else this.removeModel(model);
+            }).catch(()=>{
+                if(bone.stage==='body')this.drawBones(bone);
+            });
+        }else this.drawBones(bone);
+        return true;
+    }
+
+    removeModel(model) {
+        if(!model)return;
+        model.removeFromParent();
+        disposeModel(model);
+    }
+
+    drawBones(bone) {
+        this.removeModel(bone.model);
+        const model=skeletonModel();
+        const [x,y,z]=bone.p;
+        bone.p=[x,this.api.liftFloor?.(x,z,y+.55)??y,z];
+        model.position.fromArray(bone.p);
+        model.rotation.y=bone.yaw;
+        model.scale.setScalar(.61);
+        bone.stage='bones';
+        bone.model=model;
+        this.api.scene.add(model);
+    }
+
+    ageBodies(dt) {
+        for(const [id,bone] of this.bones){
+            bone.age+=dt;
+            if(bone.stage==='body'&&bone.age>=DEATH.BODY_S)this.drawBones(bone);
+            if(!bone.hasPower&&!bone.seal&&bone.age>=DEATH.BODY_S+DEATH.BONES_S){
+                this.removeModel(bone.model);
+                this.bones.delete(id);
+            }
+        }
+    }
+
     snapshot() {
-        return [...this.bones.values()].map(({id,owner,p,yaw,legacy})=>({id,owner,p,yaw,legacy}));
+        return [...this.bones.values()].map(({model,...bone})=>bone);
     }
 
     restore(records) {
@@ -164,8 +205,8 @@ export class OpushkaPilbidrio {
     }
 
     sync(id,net) {
-        for(const {id:bone,owner,p,yaw} of this.bones.values()){
-            net.sendTo(id,{t:'oppilbidrio',mode:'state',from:'H',d:{id:bone,owner,p,yaw}});
+        for(const {model,legacy,...d} of this.bones.values()){
+            net.sendTo(id,{t:'oppilbidrio',mode:'state',from:'H',d});
         }
         for(const [key,entry] of this.drops){
             net.sendTo(id,{t:'oppilbidrio',mode:'drop',from:'H',id:key,item:entry.item,p:entry.model.position.toArray()});
@@ -212,7 +253,7 @@ export class OpushkaPilbidrio {
         }
         if(!this.addBones(d))return;
         this.dropGear(d,m.gear);
-        this.burstAt(new Vector3(...burst),'flesh');
+        if(d.stage!=='body')this.burstAt(new Vector3(...burst),'flesh');
         if(net.isHost)net.send({t:'oppilbidrio',mode:'bones',d,burst,gear:Array.isArray(m.gear)?m.gear.slice(0,48).filter(validGear):[]});
     }
 }
