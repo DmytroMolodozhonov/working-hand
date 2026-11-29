@@ -1,3 +1,4 @@
+import { limbsSpeed } from './opushka-sever.js';
 import { inRuin } from '../src/world/Ruin.js';
 import * as THREE from 'three';
 import { createRng } from '../src/core/math.js';
@@ -1574,7 +1575,7 @@ export class OpushkaVillage {
             }
             const stamina=Math.max(.75,Math.min(1.19,Math.sqrt(75/person.mass)));
             if(person.accT>0)walk.applyAxisAngle(vertical,Math.sin(person.accT*3.8)*1.04*accentricK(STRONG.Accentric.time-person.accT));
-            const speed = (afraid||enemy||fetching||helping ? 3.25 : 1.04)*stamina*slowFactor(person);
+            const speed = (afraid||enemy||fetching||helping ? 3.25 : 1.04)*stamina*slowFactor(person)*limbsSpeed(person.rig);
             const goal = vel.clone().lerp(walk.multiplyScalar(speed), 1 - Math.exp(-dt * 4*stamina));
             if (person.hurt <= 0) vel.copy(goal);
             else vel.multiplyScalar(Math.exp(-dt * 2.6));

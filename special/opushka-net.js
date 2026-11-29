@@ -191,7 +191,10 @@ export class OpushkaNet {
 
     _pigs() {
         const a = [];
-        for (const pg of this.api.pigs) a.push(r2(pg.pos.x), r2(pg.pos.y), r2(pg.pos.z), r3(pg.yaw), Math.max(0, PIG_STATES.indexOf(pg.state)), r2(pg.glide || 0), (pg.dead ? 1 : 0) | (pg.frozen > 0 ? 2 : 0) | (pg.burst?4:0));
+        for (const pg of this.api.pigs) {
+            const cuts=pg.legs.reduce((mask, leg, index)=>mask|(pg.cuts?.[index]?8<<index:0),0);
+            a.push(r2(pg.pos.x), r2(pg.pos.y), r2(pg.pos.z), r3(pg.yaw), Math.max(0, PIG_STATES.indexOf(pg.state)), r2(pg.glide || 0), (pg.dead ? 1 : 0) | (pg.frozen > 0 ? 2 : 0) | (pg.burst?4:0) | cuts);
+        }
         return { t: 'pigs', a };
     }
 
@@ -328,6 +331,7 @@ export class OpushkaNet {
         if(m.t==='opinspirius'){this.spells?.inspirius?.receive(m,net);return;}
         if(m.t==='oprescue'){this.spells?.wounds?.message(m,net);return;}
         if(m.t==='opvisiblegodi'){this.spells?.visibleGodi?.receive(m,net);return;}
+        if(m.t==='opsectura'){this.spells?.sectura?.message(m,net);return;}
         if(m.t==='opimperius'){this.spells?.imperius?.receive(m,net);return;}
         if(m.t==='opbrainrot'){this.spells?.brainrot?.receive(m,net);return;}
         if(m.t==='opbrainrot-hit'&&net.isClient&&m.from==='H'&&m.who===net.localId&&Array.isArray(m.d)&&m.d.length===3&&m.d.every(Number.isFinite)){
@@ -378,7 +382,9 @@ export class OpushkaNet {
         if (!R.last) R.P.pos.set(s[0], s[1], s[2]);
         T.vyWas = T.vy;
         T.x = s[0]; T.y = s[1]; T.z = s[2]; T.fy = s[3]; T.yaw = s[4]; T.pitch = s[5]; T.vx = s[6]; T.vz = s[7]; T.vy = s[8];
+        const wasDead = R.dead;
         R.st = s[11] | 0; R.dead = !!(R.st & 8);
+        if (wasDead && !R.dead) this.spells?.sectura?.sever.restore(R.rig);
         R.inspiriusLoot=m.inspiriusLoot===true&&!R.dead;
         const wound=m.wound;
         if(!R.dead&&Array.isArray(wound)&&wound.length===4&&wound.every(Number.isFinite)&&wound[3]>0&&wound[3]<=3&&Math.hypot(...wound.slice(0,3))<=2.5){
@@ -435,6 +441,7 @@ export class OpushkaNet {
         const R = this.remotes.get(id);
         if (!R) return;
         this.spells?.imperius?.release(id, undefined, this.net?.isHost);
+        this.spells?.sectura?.peerCast.delete(id);
         this.remotes.delete(id);
         this.spells?.invisibleClues.delete(id);
         this.spells?.visibleGodi?.game.steam.clear(id);
