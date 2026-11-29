@@ -1,6 +1,7 @@
 import { limbsSpeed } from './opushka-sever.js';
 import { inRuin } from '../src/world/Ruin.js';
 import * as THREE from 'three';
+import { furnishPlayerHouse } from './opushka-house-upper.js';
 import { createRng } from '../src/core/math.js';
 import { darkMageLevel, wizardDetects } from '../src/game/DarkMagic.js';
 import { knowsNihilis } from '../src/game/MonsterFear.js';
@@ -271,28 +272,34 @@ export class OpushkaVillage {
 
     house(plan, id) {
         if(plan.style==='hall'||plan.style==='manor')return this.stoneHouse(plan,id);
-        const { dx, dz, width, depth, style, yaw=0, variant=0 } = plan;
+        const { dx, dz, width, depth, style, yaw=0, variant=0, level=0 } = plan;
         const x = this.origin.x + dx, z = this.origin.z + dz, w = width / 2, d = depth / 2;
         const c=Math.cos(yaw),s=Math.sin(yaw);
         const heights=[-1,1].flatMap(a=>[-1,1].map(b=>this.api.foundationGround(x+a*w*c+b*d*s,z+b*d*c-a*w*s)));
         const y=Math.max(...heights)+.10;
         const hut=style==='hut',barn=style==='barn',tower=style==='towerhouse',shop=style==='workshop',long=style==='longhouse';
         const entrance = shop ? -1.36 : long ? -w*.52 : hut||tower ? 0 : (variant%2?-.78:.78);
-        const h = tower?5.22:hut?2.09:shop?2.28:style==='brick'?3.14:barn?2.96:2.65;
+        const low=tower?5.22:hut?2.09:shop?2.28:style==='brick'?3.14:barn?2.96:2.65;
+        const upper=level>=3,h=upper?5.22:low;
         const home = { x,y,z,id,style,width,depth,yaw,variant,ruined:false,
             door:new V3(x+entrance*c+(d+.90)*s,y,z+(d+.90)*c-entrance*s) };
-        const wall = tower?'lime':style==='brick'?'brick':barn?'redWood':long||hut?'fadedWood':'wood';
+        const wall = level===4?'lime':tower?'lime':style==='brick'?'brick':barn?'redWood':long||hut?'fadedWood':'wood';
+        const upperWall=level===4?'wood':wall;
         const trim = tower||style==='brick'?'ashlar':'beam';
         const add = (mat,a,b,c,u,v,w_,options) =>
-            mat===wall&&v>.27&&Math.min(u,w_)<.28 ? this.wallPanel(home,mat,a,b,c,u,v,w_,options) :
+            (mat===wall||mat===upperWall)&&v>.27&&Math.min(u,w_)<.28 ? this.wallPanel(home,mat,a,b,c,u,v,w_,options) :
                 this.piece(home,mat,a,b,c,u,v,w_,options);
         const foot=Math.max(.55,y-Math.min(...heights)+.4);
         add('stone',0,-foot/2,0,width+.14,foot,depth+.15,{solid:false});
         this.floorBoards(home,0,0,width+.06,depth+.06);
         for (const s of [-1, 1]) {
             for (const half of [-1, 1]) {
-                add(wall, s*w,h/2,half*d/2,0.24,h,d+0.02,{vertical:shop});
-                add(wall, s*w/2,h/2,-d,w,h,0.24,{vertical:shop});
+                add(wall,s*w,low/2,half*d/2,.24,low,d+.02,{vertical:shop});
+                add(wall,s*w/2,low/2,-d,w,low,.24,{vertical:shop});
+                if(upper){
+                    add(upperWall,s*w,(low+h)/2,half*d/2,.24,h-low,d+.02);
+                    add(upperWall,s*w/2,(low+h)/2,-d,w,h-low,.24);
+                }
             }
             add(trim,s*w,h/2,d,0.23,h+0.09,0.29);
             add(trim,s*w,h/2,-d,0.23,h+0.09,0.28);
@@ -308,13 +315,14 @@ export class OpushkaVillage {
         let cursor = -w;
         for (const hole of holes) {
             const left = hole.x - hole.w / 2;
-            if (left > cursor) add(wall,(cursor+left)/2,h/2,d,left-cursor,h,.24,{vertical:shop});
+            if (left > cursor) add(wall,(cursor+left)/2,low/2,d,left-cursor,low,.24,{vertical:shop});
             if (hole.base > 0) add(wall,hole.x,hole.base/2,d,hole.w,hole.base,.25,{vertical:shop});
-            add(wall,hole.x,(h+hole.top)/2,d,hole.w,h-hole.top,.25,{vertical:shop});
+            add(wall,hole.x,(low+hole.top)/2,d,hole.w,low-hole.top,.25,{vertical:shop});
             if (!hole.door) this.window(home,hole,d,trim,tower);
             cursor = hole.x + hole.w / 2;
         }
-        if (cursor < w) add(wall,(cursor+w)/2,h/2,d,w-cursor,h,.24,{vertical:shop});
+        if (cursor < w) add(wall,(cursor+w)/2,low/2,d,w-cursor,low,.24,{vertical:shop});
+        if(upper)this.playerUpperEntry(home,w,d,low,h,upperWall,trim);
         add(trim,entrance,doorTop+0.045,d+0.014,doorHalf*2+0.25,0.19,0.36);
         this.door(home,entrance,d,doorHalf,doorTop,tower||style==='brick');
         add('stone',entrance,0.10,d+.28,doorHalf*2+.26,.23,.45,{solid:false});
@@ -353,7 +361,27 @@ export class OpushkaVillage {
         }
         if(!hut&&!tower)this.yard(home,w,d,shop);
         this.furnish(home,w,d,entrance);
+        if(level>=2)furnishPlayerHouse(this,home,w,d,level);
         return home;
+    }
+
+    playerUpperEntry(home,w,d,bottom,top,wall,trim) {
+        const openings=[
+            {x:-w*.60,w:1,base:3.34,top:4.53},
+            {x:0,w:1.27,base:2.55,top:4.69,door:true},
+            {x:w*.61,w:1,base:3.34,top:4.53},
+        ];
+        let last=-w;
+        for(const opening of openings){
+            const left=opening.x-opening.w*.5,above=top-opening.top;
+            if(left>last)this.wallPanel(home,wall,(left+last)*.5,(top+bottom)*.5,d,left-last,top-bottom,.24);
+            if(opening.base>bottom)this.wallPanel(home,wall,opening.x,(bottom+opening.base)*.5,d,opening.w,opening.base-bottom,.24);
+            this.wallPanel(home,wall,opening.x,opening.top+above*.5,d,opening.w,above,.24);
+            if(opening.door)this.door(home,opening.x,d,opening.w*.5,opening.top-opening.base,false,opening.base);
+            else this.window(home,opening,d,trim,false);
+            last=opening.x+opening.w*.5;
+        }
+        if(last<w)this.wallPanel(home,wall,(last+w)*.5,(top+bottom)*.5,d,w-last,top-bottom,.24);
     }
 
     door(home, x, z, half, height, stone, base = 0, reinforced = false) {
@@ -475,9 +503,9 @@ export class OpushkaVillage {
     }
 
     stoneHouse(plan,id) {
-        const {dx,dz,width,depth,style,yaw=0,variant=0}=plan;
+        const {dx,dz,width,depth,style,yaw=0,variant=0,level=0}=plan;
         const w=width/2,d=depth/2,x=this.origin.x+dx,z=this.origin.z+dz,c=Math.cos(yaw),s=Math.sin(yaw);
-        const rich=style==='manor', side=variant%3===1?-1:1, h=rich?4.58:3.43;
+        const rich=style==='manor',side=variant%3===1?-1:1,h=level===5?5.36:rich?4.58:3.43;
         const inner=w-.09,outer=w+width*(rich?.39:.33),sf=-d+.76,sb=d+.78;
         const sideRange=[side*inner,side*outer].sort((a,b)=>a-b);
         const span=sideRange[1]-sideRange[0],wingX=(sideRange[0]+sideRange[1])/2,wingD=(sb-sf)/2,wingZ=(sf+sb)/2;
@@ -487,6 +515,7 @@ export class OpushkaVillage {
         const doorX=-side*w*.37,doorW=1.24,doorH=2.23;
         const home={id,x,y,z,style,width:width+span,depth:depth+.85,yaw,variant,ruined:false,
             door:new V3(x+doorX*c+(d+1.18)*s,y,z+(d+1.18)*c-doorX*s)};
+        if(level===5)home.footprint={width,depth,wing:[sideRange[0],sideRange[1],sf,sb]};
         const mat=rich?'stone':'lime', trim='ashlar';
         const add=(material,a,b,c,u,v,w_,opts)=>material===mat&&v>.27&&Math.min(u,w_)<.32 ?
             this.wallPanel(home,material,a,b,c,u,v,w_,opts) : this.piece(home,material,a,b,c,u,v,w_,opts);
@@ -515,7 +544,8 @@ export class OpushkaVillage {
         };
         const swing={x:doorX,w:doorW,base:0,top:doorH,door:true};
         const visible=[swing,{x:side*w*.42,w:1.27,base:.83,top:1.99}];
-        if(rich)for(const o of [-1,1])visible.push({x:o*w*.57,w:1.1,base:2.82,top:3.98});
+        if(rich)for(const o of [-1,1])visible.push({x:o*w*.57,w:1.1,base:level===5?2.93:2.82,top:level===5?4.15:3.98});
+        if(level===5)visible.push({x:0,w:1.25,base:2.55,top:4.71,door:true});
         face(-w,w,d,h,visible);
         add(mat,0,h/2,-d,width+.22,h,.29);
         add(mat,-side*w,h/2,0,.28,h,depth+.21);
@@ -528,6 +558,7 @@ export class OpushkaVillage {
         this.crossRoof(home,'slate',0,0,w+.30,d+.34,h,rich?2.27:1.95,false,mat,true);
         this.crossRoof(home,'tile',wingX,wingZ,span/2+.34,wingD+.34,h*.9,rich?1.84:1.61,false,mat);
         this.door(home,doorX,d,doorW/2,doorH,true);
+        if(level===5)this.door(home,0,d,.625,2.16,true,2.55);
         const porchW=doorW*.78,porchH=2.37;
         for(const o of [-1,1])add(trim,doorX+o*porchW,porchH*.44,d+.66,.29,porchH*.88,1.25);
         this.crossRoof(home,'slate',doorX,d+.71,porchW+.26,.86,porchH*.88,.72,false,mat);
@@ -543,6 +574,7 @@ export class OpushkaVillage {
         for(const u of [-1,1])add('wood',wingX+u*.28,.32,wingZ,.11,.56,.86);
         this.yard(home,w,d,false);
         this.furnish(home,w,d,doorX);
+        if(level===5)furnishPlayerHouse(this,home,w,d,level);
         return home;
     }
 
@@ -570,8 +602,11 @@ export class OpushkaVillage {
             add('linen',bx,.51,bz-.55,.71,.15,.43,{geometry:pillow,solid:false});
             for(const sx of [-1,1])for(const sz of [-1,1])add('beam',bx+sx*.37,.16,bz+sz*.75,.12,.28,.12,{solid:false});
             home.bed=this.localPoint(home,bx+.78,0,bz+.47);
-            if(this.kind==='player')home.bedPose=this.localPoint(home,bx,.52,bz+.68);
             home.bedParts=this.parts.slice(firstBedPiece);
+            if(this.kind==='player'){
+                home.bedPose=this.localPoint(home,bx,.52,bz+.68);
+                home.beds=[{stand:home.bed,pose:home.bedPose,parts:home.bedParts}];
+            }
         }
         const tx=w-.75,tz=shop?.17:-d+1.12;
         add('wood',tx,.72,tz,wide?1.08:.90,.12,wide?1.24:1.04);
@@ -1769,15 +1804,38 @@ export class OpushkaSettlements {
     }
 
     addPlayerHome(rec,plan,state) {
+        const previous=this.playerHomes.get(rec.id);
         const site={id:rec.id,kind:'player',x:rec.x,z:rec.z,seed:rec.id,playerHome:plan};
         this.sites.push(site);
         this.open(site);
         const town=site.instance,home=town.homes[0];
         home.owner=rec.owner;
         home.level=rec.level;
+        home.magicId=rec.id;
         if(state)town.restore(state);
         this.playerHomes.set(rec.id,site);
+        if(previous)this.removePlayerHome(previous);
         return home;
+    }
+
+    removePlayerHome(site) {
+        const town=site.instance,batches=new Set();
+        for(const part of town.parts){
+            part.mesh.removeFromParent();
+            if(!part.broken)part.mesh.traverse(mesh=>mesh.geometry?.dispose());
+            part.batchGeometry?.dispose();
+            if(part.batch?.combined)batches.add(part.batch.combined);
+        }
+        for(const mesh of batches){
+            mesh.removeFromParent();
+            mesh.geometry.dispose();
+        }
+        for(const {body} of town.debris){
+            body.obj.removeFromParent();
+            body.obj.traverse(mesh=>mesh.geometry?.dispose());
+        }
+        this.active.splice(this.active.indexOf(town),1);
+        this.sites.splice(this.sites.indexOf(site),1);
     }
 
     playerHome(id) { return this.playerHomes.get(id)?.instance; }

@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { BLOCK } from '../src/world/Terrain.js';
-import { HOUSE_LEVELS, HOUSE_REACH, MAGIC_TIME, TREE_RADIUS } from '../src/world/MagicHouse.js';
+import { HOUSE_LEVELS, HOUSE_REACH, MAGIC_TIME, MAX_LEVEL, TREE_RADIUS } from '../src/world/MagicHouse.js';
 import { HOUSE_MAGIC, countPile, missingFor } from '../src/game/HouseMagic.js';
 import { cleanClaim, stockOf, stockTake } from '../src/game/Stock.js';
 import { HouseMagicFx } from '../src/fx/HouseMagicFx.js';
@@ -9,9 +9,14 @@ import { ITEM_INFO, newUid } from '../src/game/ItemTypes.js';
 import { earthIsDay } from '../src/game/TimeTurn.js';
 import { elementK } from '../src/game/HeroElement.js';
 
-const V3=Vector3, point=new V3(), velocity=new V3(), NAME='CreateHouse', FIRST_SITE=10000;
+const V3=Vector3, point=new V3(), velocity=new V3(), NAME='CreateHouse', IMPROVE='ImproveHouse', FIRST_SITE=10000;
 const validVector=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);
-const planOf=rec=>({dx:0,dz:0,width:7,depth:5.8,style:'cottage',variant:rec.id%5,yaw:rec.yaw});
+const SIZE=[[7,5.8],[9,6.8],[11,7.6],[13,8.5],[15,9.4]];
+function planOf(rec){
+    const [width,depth]=SIZE[rec.level-1];
+    return {dx:0,dz:0,width,depth,style:rec.level===5?'manor':'cottage',
+        variant:rec.id%5,yaw:rec.yaw,level:rec.level};
+}
 const kindOf=item=>item.kind==='wool'?'wool':
     (item.kind==='blocks'||item.kind==='res')&&item.block===BLOCK.SAND?'sand':null;
 
@@ -33,10 +38,10 @@ export class OpushkaHouse {
         return {inventory:inv,items:{held:{left:inv.held.L,right:inv.held.R},releaseHand:side=>inv.release(side==='left'?'L':'R')}};
     }
 
-    aim(pos,o,d,free) {
+    aim(pos,o,d,free,improve=false) {
         for(let i=0;i<HOUSE_MAGIC.AIM;i+=6){
             const hit=this.spells._worldHit(o.clone().addScaledVector(d,i),o.clone().addScaledVector(d,i+6),0,true);
-            if(hit?.kind==='ground')return hit.p;
+            if(hit?.kind==='ground'||improve&&hit?.kind==='house')return hit.p;
             if(hit)return null;
         }
         if(!free)return null;
@@ -46,41 +51,62 @@ export class OpushkaHouse {
         return p.setY(this.api.groundH(p.x,p.z));
     }
 
-    cast() {
-        const S=this.spells,{api}=this,net=api.net(),free=!!S.noHarm;
+    cast(name=NAME) {
+        const S=this.spells,{api}=this,net=api.net(),free=!!S.noHarm,improve=name===IMPROVE;
         if(this.job||this.pending){api.hud('Дождитесь окончания строительства');return;}
         if(!free&&!api.wandHeld()){api.hud('Возьмите палочку и укажите место для дома');return;}
         const {o,d}=S.aim(free&&!api.wandHeld()),pos=api.player().pos;
-        const cost=free?0:HOUSE_LEVELS[1].mana*elementK(api.element(),NAME);
+        const at=this.aim(pos,o,d,free,improve);
+        if(!at){api.hud(improve?'Укажите на дом, созданный магией':'Укажите палочкой на землю в пределах 30 м');return;}
+        const target=improve?this.improveTarget(at,pos,free):null;
+        if(target?.why){api.hud(target.why);return;}
+        const level=(target?.rec.level||0)+1,cost=free?0:HOUSE_LEVELS[level].mana*elementK(api.element(),name);
         if(S.mana<cost){api.hud('Для строительства нужно '+cost+' маны');return;}
-        const at=this.aim(pos,o,d,free);
-        if(!at){api.hud('Укажите палочкой на землю в пределах 30 м');return;}
         const inv=stockOf(this.inventory()),id=++S._seq;
         if(net?.isClient){
             const onGround=countPile(this.pile(at,pos).map(entry=>entry.item));
             inv.sand+=onGround.sand;inv.wool+=onGround.wool;
             S.mana-=cost;
-            this.pending={id,cost,until:this.clock+8,at,pos:pos.clone()};
-            net.send({t:'ophouse',a:'ask',id,inv,o:o.toArray(),d:d.toArray()});
+            this.pending={id,cost,until:this.clock+8,at,pos:pos.clone(),level,house:target?.rec.id};
+            net.send({t:'ophouse',a:'ask',id,inv,o:o.toArray(),d:d.toArray(),level,house:target?.rec.id});
         }else{
-            const why=this.start(at,pos,inv,S._myId(),id,free);
+            const why=this.start(at,pos,inv,S._myId(),id,free,target?.rec);
             if(why){api.hud(why);return;}
             S.mana-=cost;
         }
     }
 
+    improveTarget(at,pos,free) {
+        let rec=null,dist=HOUSE_MAGIC.NEAR_HOUSE;
+        for(const home of this.records.values()){
+            const r=Math.hypot(at.x-home.x,at.z-home.z);
+            if(r<dist){rec=home;dist=r;}
+        }
+        if(!rec)return {why:'Рядом нет дома, созданного магией'};
+        if(rec.level>=MAX_LEVEL)return {why:'Дом уже пятого уровня'};
+        const plan=planOf(rec),c=Math.cos(rec.yaw),s=Math.sin(rec.yaw),x=pos.x-rec.x,z=pos.z-rec.z;
+        if(Math.abs(x*c-z*s)<plan.width*.5&&Math.abs(z*c+x*s)<plan.depth*.5)return {why:'Выйдите из дома, чтобы его улучшить'};
+        const wait=HOUSE_MAGIC.IMPROVE_WAIT-(Date.now()-rec.t)/1000;
+        if(!free&&wait>0)return {why:'До следующего улучшения '+Math.ceil(wait)+' с'};
+        return {rec};
+    }
+
     siteProblem(rec) {
         const v=this.api.village(),plan=planOf(rec),{x,y,z,yaw}=rec;
-        for(const house of this.records.values())if(Math.hypot(x-house.x,z-house.z)<HOUSE_REACH*2)return 'Слишком близко к другому дому, созданному магией';
+        for(const house of this.records.values())if(house.id!==rec.id&&Math.hypot(x-house.x,z-house.z)<HOUSE_REACH*2)return 'Слишком близко к другому дому, созданному магией';
         for(const house of v.homes){
+            if(house.magicId===rec.id)continue;
             const otherRadius=Math.hypot(house.width,house.depth)*.5;
             if(Math.hypot(x-house.x,z-house.z)<otherRadius+7)return 'Здесь уже есть постройка';
         }
         const c=Math.cos(yaw),s=Math.sin(yaw);
-        for(const u of [-plan.width*.5,0,plan.width*.5])for(const w of [-plan.depth*.5,0,plan.depth*.5]){
+        const side=plan.variant%3===1?-1:1;
+        const corners=[-plan.width*.5,0,plan.width*.5];
+        if(rec.level===5)corners.push(side*plan.width*.89);
+        for(const u of corners)for(const w of [-plan.depth*.5,0,plan.depth*.5]){
             const px=x+u*c+w*s,pz=z-u*s+w*c,g=this.api.groundH(px,pz);
             if(Math.abs(px)>614||Math.abs(pz)>614||this.api.waterAt(px,pz)&&g<.04)return 'Выберите сухое место для дома';
-            if(Math.abs(g-y)>1.6||this.api.solid(px,g-.55,pz)<.04)return 'Для фундамента нужен ровный прочный грунт';
+            if(Math.abs(g-y)>1.6+(rec.level-1)*.42||this.api.solid(px,g-.55,pz)<.04)return 'Для фундамента нужен ровный прочный грунт';
             if(this.spells.bridge?.blocks(px,g,pz,0,2)||this.spells.breakthrough?.blocks(px,g,pz,0,2))return 'Мешает другая постройка';
         }
         return null;
@@ -106,19 +132,20 @@ export class OpushkaHouse {
              entry.model.position.distanceToSquared(pos)<HOUSE_MAGIC.PILE_R**2));
     }
 
-    start(at,pos,inv,by,id,free) {
+    start(at,pos,inv,by,id,free,prior=null) {
         if(this.job)return 'Дождитесь окончания строительства';
-        const x=Math.round(at.x),z=Math.round(at.z),y=this.api.groundH(x,z);
-        if(Math.abs(at.y-y)>1.7)return 'Для дома нужна открытая площадка';
-        const rec={id:this.lastId+1,x,y,z,yaw:Math.round(Math.atan2(pos.x-x,pos.z-z)/(Math.PI*.5))*Math.PI*.5,
-            level:1,owner:by,t:0};
+        const x=prior?.x??Math.round(at.x),z=prior?.z??Math.round(at.z),y=prior?.y??this.api.groundH(x,z);
+        if(!prior&&Math.abs(at.y-y)>1.7)return 'Для дома нужна открытая площадка';
+        const level=(prior?.level||0)+1;
+        const rec=prior?{...prior,level}:{id:this.lastId+1,x,y,z,
+            yaw:Math.round(Math.atan2(pos.x-x,pos.z-z)/(Math.PI*.5))*Math.PI*.5,level,owner:by,t:0};
         const problem=this.siteProblem(rec);
         if(problem)return problem;
         const pile=this.pile(at,pos),onGround=countPile(pile.map(entry=>entry.item));
         const trees=this.api.aliveTrees(x,z,TREE_RADIUS).sort((a,b)=>
             (a.x-x)**2+(a.z-z)**2-(b.x-x)**2-(b.z-z)**2);
-        const need=HOUSE_LEVELS[1],has={wool:onGround.wool+inv.wool,sand:onGround.sand+inv.sand};
-        const missing=missingFor(1,has,trees.length);
+        const need=HOUSE_LEVELS[level],has={wool:onGround.wool+inv.wool,sand:onGround.sand+inv.sand};
+        const missing=missingFor(level,has,trees.length);
         if(missing&&!free)return 'Не хватает материалов: '+missing.join(', ');
         const spend={},ground={},piles=[];
         for(const k of ['sand','wool']){
@@ -129,7 +156,7 @@ export class OpushkaHouse {
         }
         if(by===this.spells._myId()&&!stockTake(this.inventory(),spend))return 'Не хватает материалов в инвентаре';
         this.usePile(pile,ground,piles);
-        this.lastId=rec.id;
+        this.lastId=Math.max(this.lastId,rec.id);
         const packet={t:'ophouse',a:'start',id,rec,by,spend,piles,trees:trees.slice(0,need.trees),age:0};
         this.begin(packet);
         this.api.net()?.send(packet);
@@ -158,10 +185,12 @@ export class OpushkaHouse {
 
     begin(packet) {
         const {rec,age,trees,piles,by,id}=packet,{x,y,z}=rec,point=new V3(x,y+.3,z);
-        const level=rec.level,local=by===this.spells._myId();
+        const level=rec.level,local=by===this.spells._myId(),plan=planOf(rec);
         this.job={rec,by,trees,id,t:age,level,x,y,z,piles,
+            rect:{x0:x-plan.width*.5,x1:x+plan.width*.5,z0:z-plan.depth*.5,z1:z+plan.depth*.5},
             noWand:0,heartbeat:0,lastHold:age,nextTree:0,local,hp:local?this.spells.me.hp:null,
-            win:[[x,y+1.4,z+2.7]],beds:[[x-.9,y,z-1.1]]};
+            win:[[x,y+1.4,z+plan.depth*.5],[x,y+Math.min(3.5,level*1.5),z-plan.depth*.5]],
+            beds:[[x-plan.width*.4,y,z-plan.depth*.3]]};
         if(!this.fx){
             this.fx=new HouseMagicFx(this.api.scene);
             const S=this.spells;
@@ -187,7 +216,7 @@ export class OpushkaHouse {
         this.stepHome(dt,net);
         if(!job){this.fx?.idle(dt,this.fxApi);return;}
         if(job.local&&job.t<MAGIC_TIME){
-            const take=HOUSE_LEVELS[job.level].drain*Math.min(dt,MAGIC_TIME-job.t)*elementK(this.api.element(),NAME);
+            const take=HOUSE_LEVELS[job.level].drain*Math.min(dt,MAGIC_TIME-job.t)*elementK(this.api.element(),job.level===1?NAME:IMPROVE);
             job.noWand=S.noHarm||this.api.wandHeld()?0:job.noWand+dt;
             if(S.me.dead||S.me.stun||S.me.frozen||S.me.hp<job.hp||job.noWand>HOUSE_MAGIC.GRACE||!S.noHarm&&S.mana<take){
                 if(net?.isClient)net.send({t:'ophouse',a:'break',id:job.id});
@@ -239,7 +268,7 @@ export class OpushkaHouse {
             if(job)this.fx.finish(job,this.fxApi);
             S.flash(p,0xffe3aa,5,.75);
             S.sound('earth',p,.75);
-            if(job?.local)S._succeeded(NAME);
+            if(job?.local)S._succeeded(job.level===1?NAME:IMPROVE);
         }else if(job){
             S.igniteSpot(p,8,true,job.by);
             if(job.local)this.api.hud('Строительство прервалось · начался пожар');
@@ -247,15 +276,42 @@ export class OpushkaHouse {
     }
 
     add(rec,state) {
-        if(this.records.has(rec.id))return;
+        const previous=this.records.get(rec.id);
+        if(previous&&previous.level>=rec.level)return;
+        if(previous){
+            for(const room of this.furniture.values()){
+                if(room.rec.id!==rec.id)continue;
+                if(this.resting===room)this.wake();
+                room.open=false;
+                this.showStore(room);
+                room.chest?.dispose();
+                this.furniture.delete(room.key);
+            }
+        }
         this.lastId=Math.max(this.lastId,rec.id);
-        const home=this.api.village().addPlayerHome(rec,planOf(rec),state);
+        const plan=planOf(rec),home=this.api.village().addPlayerHome(rec,plan,state);
         this.records.set(rec.id,rec);
         this.api.houseInterior(home);
-        const town=this.api.village().playerHome(rec.id);
-        const pos=town.localPoint(home,home.width*.5-.75,.15,home.depth*.5-1.70);
-        this.furniture.set(rec.id,{home,rec,pos,items:Array.isArray(rec.store)?rec.store:[],shown:new Set(),away:0});
-        rec.store=this.furniture.get(rec.id).items;
+        const town=this.api.village().playerHome(rec.id),w=plan.width*.5,d=plan.depth*.5;
+        rec.store=Array.isArray(rec.store)?rec.store:[];
+        rec.extraStores=Array.isArray(rec.extraStores)?rec.extraStores:[];
+        this.mountStorage(rec,home,rec.id,town.localPoint(home,w-.75,.15,d-1.70),rec.store);
+        if(rec.level>=3){
+            rec.extraStores[0]||=[];
+            this.mountStorage(rec,home,-(rec.id*8+1),town.localPoint(home,-w+.75,2.64,d-1.28),rec.extraStores[0]);
+        }
+        if(rec.level>=5){
+            rec.extraStores[1]||=[];
+            this.mountStorage(rec,home,-(rec.id*8+2),town.localPoint(home,w-.80,.15,.18),rec.extraStores[1]);
+        }
+    }
+
+    mountStorage(rec,home,key,pos,items) {
+        const replace=next=>{
+            if(key===rec.id)rec.store=next;
+            else rec.extraStores[-key-rec.id*8-1]=next;
+        };
+        this.furniture.set(key,{home,rec,key,pos,items,replace,shown:new Set(),away:0});
     }
 
     nearChest(p,r=1.45) {
@@ -271,7 +327,7 @@ export class OpushkaHouse {
         const room=this.nearChest(p,.8);
         if(!room||room.chest.isOpen)return false;
         const net=this.api.net();
-        if(net?.isClient)net.send({t:'ophouse',a:'open',id:room.rec.id});
+        if(net?.isClient)net.send({t:'ophouse',a:'open',id:room.key});
         else this.chestOpen(room,true);
         return true;
     }
@@ -281,7 +337,7 @@ export class OpushkaHouse {
         if(open)room.chest?.open();
         else room.chest?.close();
         this.showStore(room);
-        if(share)this.api.net()?.send({t:'ophouse',a:'chest',id:room.rec.id,open,items:room.items});
+        if(share)this.api.net()?.send({t:'ophouse',a:'chest',id:room.key,open,items:room.items});
     }
 
     deposit(item,p) {
@@ -290,7 +346,7 @@ export class OpushkaHouse {
         const net=this.api.net(),entry={...item,uid:newUid()};
         if(net?.isClient){
             this.deposits.set(entry.uid,{item,position:p.clone()});
-            net.send({t:'ophouse',a:'deposit',id:room.rec.id,item:entry});
+            net.send({t:'ophouse',a:'deposit',id:room.key,item:entry});
         }
         else{
             room.items.push(entry);
@@ -313,7 +369,7 @@ export class OpushkaHouse {
             inv.placeLoose(item,p,0,(hand)=>{
                 if(inv.held[hand]||hand===inv.main&&inv.wandInHand())return false;
                 const net=this.api.net();
-                if(net?.isClient)net.send({t:'ophouse',a:'take',id:room.rec.id,uid:item.uid,hand});
+                if(net?.isClient)net.send({t:'ophouse',a:'take',id:room.key,uid:item.uid,hand});
                 else if(inv.takeInHand(item,hand)){
                     room.items.splice(room.items.indexOf(item),1);
                     this.chestOpen(room,true);
@@ -345,7 +401,7 @@ export class OpushkaHouse {
                         this.chestOpen(room,false);
                     }else this.showStore(room);
                 }else if(near&&!room.chest){
-                    room.chest=new Chest(api.scene,p,'loot',room.home.yaw, 'home-'+room.rec.id,{scale:.78});
+                    room.chest=new Chest(api.scene,p,'loot',room.home.yaw, 'home-'+room.key,{scale:.78});
                     if(room.open)room.chest.setOpenInstant();
                     this.showStore(room);
                 }else if(!near&&room.chest){
@@ -361,8 +417,8 @@ export class OpushkaHouse {
         for(const room of this.furniture.values())room.chest?.update(dt);
         if(!api.playing()||S.me.dead){this.wake();return;}
         if(this.resting){
-            const room=this.resting,bed=room.home.bed;
-            if(room.home.ruined||room.home.bedParts?.every(part=>part.broken)||P.pos.distanceToSquared(bed)>3**2){
+            const room=this.resting,bed=this.restBed;
+            if(room.home.ruined||bed.parts.every(part=>part.broken)||P.pos.distanceToSquared(bed.stand)>3**2){
                 this.wake();
                 return;
             }
@@ -373,7 +429,7 @@ export class OpushkaHouse {
             }
             if(this.sleepTime>=3&&!this.ready){
                 this.ready=true;
-                net?.send({t:'ophouse',a:'sleep',id:room.rec.id,ready:true});
+                net?.send({t:'ophouse',a:'sleep',id:room.key,ready:true});
             }
             if(this.ready&&!net?.isClient&&[...api.remotes()].every(([id,remote])=>remote.dead||this.sleepPeers.has(id))){
                 this.completeSleep();
@@ -381,12 +437,18 @@ export class OpushkaHouse {
                 this.sleepPeers.clear();
             }
         }else if(P.grounded&&P.crouch&&P.vel.lengthSq()<.42){
-            const room=[...this.furniture.values()].find(({home,rec})=>rec.owner===S._myId()&&!home.ruined&&
-                home.bed&&home.bedParts.some(part=>!part.broken)&&home.bed.distanceToSquared(P.pos)<1.65**2);
+            let room,bedIndex;
+            for(const item of this.furniture.values()){
+                if(item.key!==item.rec.id||item.rec.owner!==S._myId()||item.home.ruined)continue;
+                const index=item.home.beds.findIndex(b=>b.parts.some(part=>!part.broken)&&b.stand.distanceToSquared(P.pos)<1.65**2);
+                if(index<0)continue;
+                room=item;bedIndex=index;break;
+            }
             this.crouchTime=room?(this.crouchTime||0)+dt:0;
             if(room&&this.crouchTime>=1.5){
-                this.resting=room;this.sleepTime=0;this.healAt=5;this.crouchTime=0;
-                P.sleepHome=room.home;P.vel.set(0,0,0);
+                this.resting=room;this.restBed=room.home.beds[bedIndex];this.restBedIndex=bedIndex;
+                this.sleepTime=0;this.healAt=5;this.crouchTime=0;
+                P.sleepHome=room.home;P.sleepBed=this.restBed.pose;P.vel.set(0,0,0);
                 api.hud('Вы легли · прыжок, чтобы встать');
             }
         }else this.crouchTime=0;
@@ -395,14 +457,18 @@ export class OpushkaHouse {
     wake() {
         if(!this.resting)return false;
         const rec=this.resting.rec;
-        this.resting=null;this.ready=false;this.crouchTime=0;
+        this.resting=null;this.restBed=null;this.ready=false;this.crouchTime=0;
         this.api.player().sleepHome=null;
+        this.api.player().sleepBed=null;
         this.api.net()?.send({t:'ophouse',a:'sleep',id:rec.id,ready:false});
         return true;
     }
 
     completeSleep() {
-        if(this.resting&&this.ready)this.spawnId=this.resting.rec.id;
+        if(this.resting&&this.ready){
+            this.spawnId=this.resting.rec.id;
+            this.spawnBed=this.restBedIndex;
+        }
         this.api.houseDawn();
         this.wake();
         this.api.hud('Наступило утро');
@@ -410,7 +476,8 @@ export class OpushkaHouse {
 
     spawnAt() {
         const room=this.furniture.get(this.spawnId),home=room?.home;
-        return home?.bed&&!home.ruined&&home.bedParts?.some(part=>!part.broken)?home.bed:null;
+        const bed=home?.beds?.[this.spawnBed||0];
+        return bed&&!home.ruined&&bed.parts.some(part=>!part.broken)?bed.stand:null;
     }
 
     snapshot() {
@@ -423,7 +490,7 @@ export class OpushkaHouse {
 
     validRecord(rec){
         return Number.isSafeInteger(rec?.id)&&rec.id>=FIRST_SITE&&Number.isFinite(rec.x)&&Number.isFinite(rec.y)&&
-            Number.isFinite(rec.z)&&Number.isFinite(rec.yaw)&&rec.level===1&&Math.abs(rec.x)<=614&&Math.abs(rec.z)<=614;
+            Number.isFinite(rec.z)&&Number.isFinite(rec.yaw)&&Number.isInteger(rec.level)&&rec.level>=1&&rec.level<=MAX_LEVEL&&Math.abs(rec.x)<=614&&Math.abs(rec.z)<=614;
     }
 
     sync(id,net){
@@ -433,7 +500,7 @@ export class OpushkaHouse {
         }
         for(const rec of this.records.values()){
             const town=this.api.village().playerHome(rec.id);
-            net.sendTo(id,{t:'ophouse',a:'record',rec,state:town?.snapshot(),open:!!this.furniture.get(rec.id)?.open});
+            net.sendTo(id,{t:'ophouse',a:'record',rec,state:town?.snapshot(),open:[...this.furniture.values()].filter(room=>room.rec===rec&&room.open).map(room=>room.key)});
         }
     }
 
@@ -453,7 +520,7 @@ export class OpushkaHouse {
                     }
                     net.sendTo(id,{t:'ophouse',a:'deposit-result',uid:m.item?.uid,accepted});
                 }else if(m.a==='sleep'){
-                    if(p&&!room.home.ruined&&m.ready&&room.rec.owner===id&&p.distanceToSquared(room.home.bed)<3**2)this.sleepPeers.set(id,m.id);
+                    if(p&&!room.home.ruined&&m.ready&&room.rec.owner===id&&room.home.beds.some(bed=>p.distanceToSquared(bed.stand)<3**2))this.sleepPeers.set(id,m.id);
                     else this.sleepPeers.delete(id);
                 }else if(near){
                     if(m.a==='open')this.chestOpen(room,true);
@@ -475,8 +542,13 @@ export class OpushkaHouse {
                 if(!pos||peer.dead||pos.distanceTo(o)>4||d.lengthSq()<.8||d.lengthSq()>1.25){
                     net.sendTo(id,{t:'ophouse',a:'deny',id:m.id,why:'Направьте палочку на землю рядом с собой'});return;
                 }
-                const at=this.aim(pos,o,d.normalize(),false);
-                const why=at?this.start(at,pos,cleanClaim(m.inv),id,m.id,false):'Укажите палочкой на землю в пределах 30 м';
+                const improve=Number.isSafeInteger(m.house);
+                const at=this.aim(pos,o,d.normalize(),false,improve),target=at&&improve?this.improveTarget(at,pos,false):null;
+                let why=target?.why;
+                if(!at)why='Укажите палочкой на землю или дом в пределах 30 м';
+                else if(improve&&(!target?.rec||target.rec.id!==m.house||target.rec.level+1!==m.level))
+                    why||='Дом уже изменился или выбран другой дом';
+                if(!why)why=this.start(at,pos,cleanClaim(m.inv),id,m.id,false,target?.rec);
                 if(why)net.sendTo(id,{t:'ophouse',a:'deny',id:m.id,why});
             }else if(id&&id===this.job?.by&&m.id===this.job.id){
                 if(m.a==='break')this.finish(false);
@@ -492,7 +564,7 @@ export class OpushkaHouse {
             this.api.hud(m.why);
         }else if(m.a==='start'&&this.validRecord(m.rec)){
             if(m.by===local){
-                if(m.id!==this.pending?.id||!this.spendGuest(m.spend,this.pending)){
+                if(m.id!==this.pending?.id||m.rec.level!==this.pending.level||!this.spendGuest(m.spend,this.pending)){
                     net.send({t:'ophouse',a:'break',id:m.id});return;
                 }
                 this.pending=null;
@@ -501,9 +573,13 @@ export class OpushkaHouse {
         }else if(m.a==='finish'&&this.validRecord(m.rec))this.applyFinish(m.rec,m.ok);
         else if(m.a==='record'&&this.validRecord(m.rec)){
             this.add(m.rec,m.state);
-            this.furniture.get(m.rec.id).open=m.open;
+            for(const key of Array.isArray(m.open)?m.open:[]){
+                const opened=this.furniture.get(key);
+                if(opened)opened.open=true;
+            }
         }else if(m.a==='chest'&&room&&Array.isArray(m.items)){
-            room.rec.store=room.items=m.items;
+            room.items=m.items;
+            room.replace(room.items);
             this.chestOpen(room,m.open,false);
         }else if(m.a==='item'&&m.item){
             const inv=this.api.inventory();
