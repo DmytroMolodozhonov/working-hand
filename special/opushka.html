@@ -150,6 +150,7 @@ import { OpushkaNet } from './opushka-net.js';
 import { limbsSpeed } from './opushka-sever.js';
 import { KEY_SPELL, normalizeElement } from '../src/game/HeroElement.js';
 import { OpushkaSpells, HERO } from './opushka-spells.js';
+import { WATER_PART_VIEW_LIMIT } from './opushka-water-part.js';
 import { INSP, craterSphere } from '../src/game/Inspirius.js';
 import { pressSurface } from './opushka-drawdown.js';
 import { FLASK } from '../src/game/GlassBlowing.js';
@@ -185,7 +186,7 @@ const wandHand=zns.set.config.leftHanded?'L':'R';
 const heroElement=normalizeElement(zns.set.config.hero?.element);
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado','WaterPart']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -195,7 +196,7 @@ const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () 
 window.__mpNet = mpNet;
 // (the battle spells — special/opushka-spells.js: the game's words, the wand in the fist; a blast dents this world's ground)
 const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() { return camera; }, get U() { return U; }, get renderer() { return renderer; }, player: () => player, rig: () => charRig, charRoot: () => charRoot, wandHand:()=>wandHand, wandHeld:()=>inventory?.wandInHand()??true,reveal:()=>inspectHeld(false),ignite:()=>inspectHeld(true),
-  get pigs() { return pigs; }, village:()=>village, loot:()=>caveLoot, gather:(o,d)=>gatherSand(o,d), waterAt:(x,z)=>waterAt(x,z), groundH: (x, z) => groundH(x, z), solid: (x,y,z) => surfaceDensity(x,y,z), dent: (x, z, r, d, y) => dentGround(x, z, r, d, y), trees: spellTrees, rocks: () => rocksAll(),
+  get pigs() { return pigs; }, village:()=>village, loot:()=>caveLoot, gather:(o,d)=>gatherSand(o,d), waterAt:(x,z)=>waterAt(x,z), rawWaterAt, groundH: (x, z) => groundH(x, z), solid: (x,y,z) => surfaceDensity(x,y,z), dent: (x, z, r, d, y) => dentGround(x, z, r, d, y), trees: spellTrees, rocks: () => rocksAll(),
   net: () => (mpNet.on ? mpNet.net : null), remotes: () => mpNet.remotes, audio: () => audio.ctx, effectsGain:()=>audio.effectsGain, wingsLand:()=>wingFlight?.land(), playing: () => playing, armsLive: () => zns.live(), running: () => !!zns.raw?.isRunning, keysOff: () => AUTO, voiceSettings:zns.set,
   hud: (t) => spellHud(t), pain: (k) => painFlash(k), setLocked: (b) => { player.locked = b; }, nameOf: (id) => mpNet.net?.players.get(id)?.name || 'другой волшебник',
   fall:(state,direction,force)=>tipAvatar(charRig,state,direction,force),stand:()=>standLimp(charRig),
@@ -519,11 +520,12 @@ function waterKind(x,z){
   heightAnalytic(x,z);
   return waterCode();
 }
-function waterAt(x,z){
+function rawWaterAt(x,z){
   if(groundH(x,z)>=0)return 0;
   for(const dx of [-1,1])for(const dz of [-1,1]){const kind=waterKind(x+dx,z+dz);if(kind)return kind;}
   return 0;
 }
+function waterAt(x,z){return spells.waterPart?.runs.size&&spells.waterPart.dryAt(x,z)?0:rawWaterAt(x,z);}
 function flowAt(x,z){
   const i=Math.floor((x+HM_HALF)/HM_STEP),j=Math.floor((z+HM_HALF)/HM_STEP);
   for(let dz=0;dz<2;dz++)for(let dx=0;dx<2;dx++){
@@ -652,6 +654,8 @@ const U={
   uSunDirW:{value:new THREE.Vector3(0,1,0)}, uLodR:{value:Q.treeR}, uCameraLOD:{value:new THREE.Vector3()}, uPlayer:{value:new THREE.Vector3(0,-999,0)},
   uFlashV:{value:new THREE.Vector3()}, uFlashC:{value:new THREE.Vector4(1,0.6,0.3,0)},
   uBlast:{value:Array.from({length:12},()=>new THREE.Vector4(0,0,0,-1e4))}, uBlastP:{value:Array.from({length:12},()=>new THREE.Vector4())},
+  uWaterCuts:{value:Array.from({length:WATER_PART_VIEW_LIMIT},()=>new THREE.Vector4())},
+  uWaterCutBounds:{value:Array.from({length:WATER_PART_VIEW_LIMIT},()=>new THREE.Vector3())},
 };
 
 const GLSL_COMMON=/* glsl */`
@@ -1288,9 +1292,18 @@ function buildWater(){
       vHydro=hydro; vWater=position;
       float k=mix(0.009,0.06,step(2.5,hydro.x));
       transformed.y+=k*(sin(position.x*.55+position.z*.26-uTime*1.8)+sin(position.x*.20-position.z*.46+uTime*1.6));`]],
-    fpars:`varying vec3 vHydro;varying vec3 vWater;`,
+    fpars:`varying vec3 vHydro;varying vec3 vWater;
+      uniform vec4 uWaterCuts[${WATER_PART_VIEW_LIMIT}];
+      uniform vec3 uWaterCutBounds[${WATER_PART_VIEW_LIMIT}];`,
     f:[['#include <color_fragment>',`#include <color_fragment>
       vec2 p=vWater.xz;
+      for(int i=0;i<${WATER_PART_VIEW_LIMIT};i++){
+        vec3 b=uWaterCutBounds[i];
+        if(b.z<=0.015)continue;
+        vec4 c=uWaterCuts[i];vec2 delta=p-c.xy;
+        float along=dot(delta,c.zw),across=dot(delta,vec2(-c.w,c.z));
+        if(along>=-b.y&&along<=b.x&&abs(across)<=b.z)discard;
+      }
       float bed=sampleHM(p).r;
       if(bed>.042)discard;
       float depth=max(0.,-bed);
