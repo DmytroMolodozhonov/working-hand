@@ -34,6 +34,7 @@ import { OpushkaFlasks } from './opushka-flasks.js';
 import { OpushkaCauldrons } from './opushka-cauldrons.js';
 import { OpushkaQuake } from './opushka-quake.js';
 import { OpushkaBreakthrough } from './opushka-breakthrough.js';
+import { OpushkaStitching } from './opushka-stitching.js';
 import { OpushkaAirBubble } from './opushka-air-bubble.js';
 import { OpushkaWave } from './opushka-wave.js';
 import { OpushkaFlySpell } from './opushka-fly-spell.js';
@@ -126,6 +127,7 @@ export const SPELLS = {
     EarthquakeMaxima: {ru:'Earthquake Maxima',kind:'quake',hp:DAMAGE.EarthquakeMaxima,push:5,toss:6,stun:2.5},
     Breakthrough: {ru:'Breakthrough',kind:'wallrise'},
     BreakthroughMaxima: {ru:'Breakthrough Maxima',kind:'wallrise'},
+    Stitching: {ru:'Stitching',kind:'stitching'},
     AirBubble: {ru:'Air Bubble',kind:'airBubble'},
     AirBubbleMaxima: {ru:'Air Bubble Maxima',kind:'airBubble'},
     WaveAttack: {ru:'Wave Attack',kind:'wave',stun:1.5},
@@ -240,6 +242,7 @@ export class OpushkaSpells {
         this.cauldrons=new OpushkaCauldrons(this);
         this.quake=new OpushkaQuake(this,SPELLS);
         this.breakthrough=new OpushkaBreakthrough(this);
+        this.stitching=new OpushkaStitching(this);
         this.airBubble=new OpushkaAirBubble(this);
         this.waves=new OpushkaWave(this,SPELLS);
         this.flySpell=new OpushkaFlySpell(this);
@@ -359,7 +362,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -482,6 +485,7 @@ export class OpushkaSpells {
             else this.quake.cast(name);
             return;
         }
+        if(S?.kind==='stitching'){this.stitching.cast();return;}
         if(S?.kind==='wallrise'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
             else this.breakthrough.cast(name);
@@ -1352,7 +1356,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(name==='Kidarius'||name==='Die'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn'].includes(SPELLS[name].kind))return false;
+        if(name==='Kidarius'||name==='Die'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','stitching','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1365,7 +1369,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','stitching','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         if((SPELLS[m.n].kind==='overgrown'||m.n==='Kidarius'||m.n==='Electrum'||m.n==='Pilbidrio'||m.n==='Die')&&this.api.net()?.isHost){
@@ -1776,6 +1780,7 @@ export class OpushkaSpells {
         this.flasks?.update(dt);
         this.cauldrons?.update(dt);
         this.quake?.update(dt);
+        this.stitching?.update(dt);
         this.breakthrough?.update(dt);
         this.airBubble?.update(dt);
         this.waves?.update(dt);
@@ -2957,6 +2962,13 @@ export class OpushkaSpells {
                     const t=i/n;
                     grain=(grain+.24*noise())/1.15;
                     samples[i]=(grain*.52+Math.sin(t*94)*.38)*Math.exp(-t*16);
+                }
+            }),
+            sealChime: mk(1.4, (samples, count) => {
+                const notes=[392,587,784];
+                for(let i=0;i<count;i++){
+                    const t=i/sr;
+                    for(const hz of notes)samples[i]+=Math.sin(t*hz*Math.PI*2)*(1-Math.exp(-t*80))*Math.exp(-3.5*t);
                 }
             }),
             thud: mk(1.6, (d, n) => { let y = 0; for (let i = 0; i < n; i++) { const t = i / sr; y += (noise() - y) * 0.03; d[i] = (y * 3 + Math.sin(2 * Math.PI * (55 - 20 * t) * t) * 1.2) * Math.exp(-t * 3.5) + (Math.random() < 0.01 * Math.exp(-t * 2) ? noise() * 0.4 : 0); } }),

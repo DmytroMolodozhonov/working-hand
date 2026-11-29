@@ -1,5 +1,5 @@
 import { Box3, BoxGeometry, Color, InstancedMesh, Matrix4, MeshStandardMaterial, Ray, Vector3 } from 'three';
-import { BLOCK } from '../src/world/Terrain.js';
+import { BASE_COLORS, BLOCK } from '../src/world/Terrain.js';
 import { BREAKTHROUGH, breakthroughHint, breakthroughPlan } from '../src/game/Breakthrough.js';
 import { SPELL_COST } from '../src/game/SpellCosts.js';
 import { cardilonDelay, incomingBomb, knowsCardilon } from '../src/game/CardilonRules.js';
@@ -367,7 +367,7 @@ export class OpushkaBreakthrough {
     debris(c,p) {
         const point=new Vector3(c.x,c.y+.5,c.z);
         const direction=point.clone().sub(p).normalize().multiplyScalar(2).add(new Vector3(0,2,0));
-        this.spells.clods.throwClod(point,direction,COLORS[c.material]||COLORS[BLOCK.DIRT],.31,2.2);
+        this.spells.clods.throwClod(point,direction,COLORS[c.material]??BASE_COLORS[c.material]??COLORS[BLOCK.DIRT],.31,2.2);
     }
 
     draw() {
@@ -382,7 +382,7 @@ export class OpushkaBreakthrough {
             matrix.makeScale(1.02,growth,1.02).setPosition(c.x,c.y+growth*.5,c.z);
             this.mesh.setMatrixAt(index,matrix);
             const shade=.84+.16*Math.sin(c.x*12.37+c.y*9.16+c.z*17.22)**2;
-            this.mesh.setColorAt(index++,color.setHex(COLORS[c.material]||COLORS[BLOCK.DIRT]).multiplyScalar(shade));
+            this.mesh.setColorAt(index++,color.setHex(COLORS[c.material]??BASE_COLORS[c.material]??COLORS[BLOCK.DIRT]).multiplyScalar(shade));
         }
         this.mesh.count=index;
         this.mesh.instanceMatrix.needsUpdate=true;

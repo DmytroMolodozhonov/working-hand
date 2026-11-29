@@ -211,6 +211,7 @@ export class OpushkaNet {
         if (m.t === 'cast' && m.from !== net.localId) { this.spells?.netCast(m); return; }
         if(m.t==='opcauldron'){this.spells?.cauldrons?.message(m,net);return;}
         if(m.t==='opquake'){this.spells?.quake?.message(m,net);return;}
+        if(m.t==='opstitch'){this.spells?.stitching?.message(m,net);return;}
         if(m.t==='opwallrise'){this.spells?.breakthrough?.message(m,net);return;}
         if(m.t==='opair'){this.spells?.airBubble?.message(m,net);return;}
         if(m.t==='opwave'){this.spells?.waves?.message(m,net);return;}

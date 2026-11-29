@@ -184,7 +184,7 @@ export function pitFill(get, cells, max = STITCH.MAX_CELLS) {
     return null;
 }
 
-const _dir = new THREE.Vector3(), _ax = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _p = new THREE.Vector3();
+const up = new THREE.Vector3(0, 1, 0);
 
 /**
  * The passage to sew: along the hand AND a little round it (STITCH.CONE — the hand is never exact),
@@ -193,29 +193,39 @@ const _dir = new THREE.Vector3(), _ax = new THREE.Vector3(), _up = new THREE.Vec
  * room is narrower than the room), the nearer to the hand's own line on a tie.
  * get(x, L, z) → block. → {cells, block, plane} | {why: 'none' | 'open' | 'wide' | 'water' | 'niche'}
  */
-export function findPassage(get, o, d, { reach = STITCH.REACH, near = STITCH.NEAR, max = STITCH.MAX_CELLS } = {}) {
+export function findPassage(get, o, d, options) {
+    const search = passageSearch(get, o, d, options);
+    let step = search.next();
+    while (!step.done) step = search.next();
+    return step.value;
+}
+
+/** Yield between bounded probes so a world with expensive material lookups can pace the search. */
+export function* passageSearch(get, o, d, { reach = STITCH.REACH, near = STITCH.NEAR, max = STITCH.MAX_CELLS } = {}) {
     const tried = new Set();
     const why = { open: 0, wide: 0, water: 0, niche: 0, seen: 0 };
     const keyOf = (plane, q) => `${planeKey(plane)}|${q.x},${q.L},${q.z}`;
     const planes = [...PLANES], fitted = new Set();
+    const dir = new THREE.Vector3(), axisOfPitch = new THREE.Vector3(), point = new THREE.Vector3();
     // A few bounded probes along the aim locate the wall itself, before flooding its opening.
     for (let t = near; t <= reach; t += 2) {
         const c = cellOf(new THREE.Vector3().copy(o).addScaledVector(d, t));
         for (const axis of ['x', 'z']) {
+            yield;
             const p = wallPlane(get, c, axis);
             if (p && !fitted.has(planeKey(p))) { fitted.add(planeKey(p)); planes.push(p); }
         }
     }
     let wideTried = false;
     let best = null;
-    _ax.crossVectors(d, _up);
-    if (_ax.lengthSq() < 1e-6) _ax.set(1, 0, 0);
-    _ax.normalize();
-    STITCH.CONE.forEach(([yaw, pitch], ray) => {
-        _dir.copy(d).applyAxisAngle(_up, yaw * Math.PI / 180).applyAxisAngle(_ax, pitch * Math.PI / 180).normalize();
+    axisOfPitch.crossVectors(d, up);
+    if (axisOfPitch.lengthSq() < 1e-6) axisOfPitch.set(1, 0, 0);
+    axisOfPitch.normalize();
+    for (const [ray, [yaw, pitch]] of STITCH.CONE.entries()) {
+        dir.copy(d).applyAxisAngle(up, yaw * Math.PI / 180).applyAxisAngle(axisOfPitch, pitch * Math.PI / 180).normalize();
         for (let t = near; t <= reach; t += 0.25) {
-            _p.copy(o).addScaledVector(_dir, t);
-            const c = cellOf(_p);
+            point.copy(o).addScaledVector(dir, t);
+            const c = cellOf(point);
             const b = get(c.x, c.L, c.z);
             if (!open(b)) { if (b === BLOCK.WATER) why.water++; break; } // (the wall behind: look no further along this line)
             why.seen++;
@@ -224,6 +234,7 @@ export function findPassage(get, o, d, { reach = STITCH.REACH, near = STITCH.NEA
                 if (Math.abs(start.x - c.x) + Math.abs(start.z - c.z) > 1) continue;
                 if (tried.has(keyOf(plane, start))) continue;
                 const limit = plane === 'y' ? max * PIT_AREA_K : max;
+                yield;
                 const s = crossSection(get, start, plane, limit);
                 // (every cell this flood went through gives the same answer in this plane: never tried again)
                 for (const q of s.cells || s.flooded || [start]) tried.add(keyOf(plane, q));
@@ -241,7 +252,7 @@ export function findPassage(get, o, d, { reach = STITCH.REACH, near = STITCH.NEA
                 if (!best || score < best.score) best = { ...s, cells, plane, score };
             }
         }
-    });
+    }
     if (!best) return { why: !why.seen ? 'none' : why.water ? 'water' : why.wide ? 'wide' : why.niche && !why.open ? 'niche' : 'open' };
     // stone by stone: from the bottom up, along the row
     const cells = best.cells.slice().sort((a, b) => a.L - b.L || a.x - b.x || a.z - b.z);
@@ -402,8 +413,12 @@ export class Stitching {
         const found = findPassage(get, origin, dir.clone().normalize());
         if (!found.cells) return;
         const mine = casterId === g.localId || casterId === 'local' || (!!g.authority && !!g.castleLife?.byId.get(casterId)?.element);
-        const color = BASE_COLORS[found.block] ?? 0x8a8a8a;
-        const iris = irisOrder(get, found.cells, found.plane);
+        this.showIris(irisOrder(get, found.cells, found.plane), found.block, mine);
+    }
+
+    showIris(iris, block, mine) {
+        const g = this.game;
+        const color = BASE_COLORS[block] ?? 0x8a8a8a;
         const n = iris.stones.length;
         const mid = iris.mid;
         // one draw for all the flying stones; one for all the threads
@@ -469,7 +484,7 @@ export class Stitching {
                     // in place: never into a body — it waits for it to step aside
                     if (occupied(g, s.c)) { s.waitT += dt; if (s.waitT < 3) { rocks.setMatrixAt(i, hide); continue; } s.laid = true; continue; }
                     s.laid = true;
-                    this._lay(s, found.block, mine, color);
+                    this._lay(s, block, mine, color);
                 }
                 rocks.instanceMatrix.needsUpdate = true;
                 lineGeo.setDrawRange(0, lines * 2);

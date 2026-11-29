@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { BLOCK } from '../../src/world/Terrain.js';
-import { findPassage, irisOrder, wallPlane } from '../../src/game/Stitching.js';
+import { findPassage, irisOrder, passageSearch, wallPlane } from '../../src/game/Stitching.js';
 
 function wall(angle, axis = 'z', thickness = 1) {
     const slope = Math.tan(angle * Math.PI / 180);
@@ -63,4 +63,23 @@ test('Stitching fills a two-block-deep pit with twice the old area allowance', (
     assert.equal(found.plane, 'y');
     assert.equal(found.cells.length, 2 * 19 * 13);
     assert.ok(found.cells.every(c => c.L === 1 || c.L === 2));
+});
+
+
+test('Two paced searches keep their orientation while taking turns on the same frame queue', () => {
+    const zWall = wall(30, 'z');
+    const xWall = wall(-30, 'x');
+    const zo = new Vector3(0, 1.5, -6), zd = new Vector3(0, 0, 1);
+    const xo = new Vector3(-6, 1.5, 0), xd = new Vector3(1, 0, 0);
+    const first = passageSearch(zWall.get, zo, zd);
+    const second = passageSearch(xWall.get, xo, xd);
+    let zResult = first.next(), xResult = second.next();
+    assert.equal(zResult.done, false);
+    assert.equal(xResult.done, false);
+    while (!zResult.done || !xResult.done) {
+        if (!zResult.done) zResult = first.next();
+        if (!xResult.done) xResult = second.next();
+    }
+    assert.deepEqual(zResult.value, findPassage(zWall.get, zo, zd));
+    assert.deepEqual(xResult.value, findPassage(xWall.get, xo, xd));
 });

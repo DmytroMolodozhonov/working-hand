@@ -212,6 +212,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:max=>inventory?.liquidateHeld(max),wandOwned:()=>!!inventory?.wandItem,liquidateGround,
   pressTerrain,applySubsidence,quakeTerrain,circleTerrain,totalTerrain,pose:()=>zns.live()?zns.raw:null,inventory:()=>inventory,flaskSand,
+  stitchMaterial,
   wallWorld:{
     floor:(x,z,y)=>caves?.floor(x,z,y+.35)??groundH(x,z),
     wet:(x,y,z)=>y<.04&&!!waterAt(x,z),
@@ -539,6 +540,19 @@ function sampleArr(arr,x,z){
   return (arr[i]*(1-tx)+arr[i+1]*tx)*(1-tz)+(arr[i+HM_N]*(1-tx)+arr[i+HM_N+1]*tx)*tz;
 }
 function surfaceDensity(x,y,z){return caves?caves.density(x,y,z):groundH(x,z)-y;}
+function stitchMaterial(x,y,z){
+  if(y<=0&&y>groundH(x,z)&&waterAt(x,z))return BLOCK.WATER;
+  const margin=.18;
+  for(const town of village?.active||[])for(const part of town.candidates(x-margin,x+margin,z-margin,z+margin)){
+    const {min,max}=part.bounds;
+    if(!part.solid||part.broken||x<min.x-margin||x>max.x+margin||z<min.z-margin||z>max.z+margin||
+        y<=min.y||y>=max.y||!town.inFootprint(part,x,z,margin))continue;
+    if(['wood','beam','plank','boards','planks'].includes(part.material))return BLOCK.PLANKS;
+    if(part.material==='brick')return BLOCK.BRICK;
+    return BLOCK.STONE;
+  }
+  return BLOCK.AIR;
+}
 let originalHeights;
 function groundH(x,z,heights=HGT){return (Math.abs(x)<HM_HALF-2&&Math.abs(z)<HM_HALF-2)?heightTriangle(heights,HM_N,(x+HM_HALF)/HM_STEP,(z+HM_HALF)/HM_STEP):heightAnalytic(x,z);}
 
