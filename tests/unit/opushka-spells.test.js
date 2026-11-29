@@ -9,6 +9,7 @@ import { OpushkaFlasks } from '../../special/opushka-flasks.js';
 import { OpushkaCauldrons } from '../../special/opushka-cauldrons.js';
 import { OpushkaAirBubble } from '../../special/opushka-air-bubble.js';
 import { OpushkaWave, waveWater } from '../../special/opushka-wave.js';
+import { OpushkaGodsShield } from '../../special/opushka-gods-shield.js';
 
 const landscape = {
     groundH: () => -5,
@@ -16,6 +17,32 @@ const landscape = {
     trees: () => [],
     rocks: () => [],
 };
+
+test('Gods shield holds an area hit and lets only the unpaid portion of a divine blow through', () => {
+    const spells = Object.create(OpushkaSpells.prototype);
+    spells.api = { net: () => null, pain: () => {} };
+    spells.glow = { spawn: () => {} };
+    spells.flash = spells.sound = () => {};
+    spells.me = { hp: 100 };
+    spells.mana = 500;
+    const shield = { by: 'me', gods: true, dir: new Vector3(-1, 0, 0), pos: new Vector3() };
+    spells.shields = [shield];
+    spells.godsShield = new OpushkaGodsShield(spells, SPELLS);
+
+    assert.equal(spells.godsShield.hit('Jolt', new Vector3(-1, 0, 0)), 1);
+    spells._damage(30, 'other', 'CircleAttack');
+    assert.equal(spells.me.hp, 100);
+    assert.equal(spells.mana, 500);
+
+    spells._damage(80, 'other', 'Boom', .5);
+    assert.equal(spells.me.hp, 100);
+    assert.equal(spells.mana, 312.5);
+    spells.mana = 93.75;
+    spells._damage(80, 'other', 'Boom', .5);
+    assert.equal(spells.me.hp, 60);
+    assert.equal(spells.mana, 0);
+    assert.equal(shield.dead, true);
+});
 
 test('Wave Attack needs enough connected mapped water, even when humidity magic is active', () => {
     const point=new Vector3(), groundH=()=>-4;

@@ -92,7 +92,7 @@ export class OpushkaCircle {
             const key='hit:'+m.by+':'+m.id+':'+m.ray;
             if(this.seen.has(key))return;
             this.seen.set(key,performance.now());
-            if(m.ray||m.push===0)S._damage(m.hp,m.by);
+            if(m.ray||m.push===0)S._damage(m.hp,m.by,m.name);
             else S.hurtMe(m.name,new Vector3(...m.dir),m.by,{hp:m.hp,push:m.push,up:m.up,stun:3});
         }
     }
@@ -226,7 +226,7 @@ export class OpushkaCircle {
         const shield=S.shields.find(s=>s.by===who&&!s.dead);
         const hp=Math.round(damage*(shield?(shield.sphere ? .25 : .5):1));
         if(target.kind==='me'){
-            if(ray||flying)S._damage(hp,w.by);
+            if(ray||flying)S._damage(hp,w.by,w.f.name);
             else S.hurtMe(w.f.name,dir,w.by,{hp,push:push.speed,up:push.toss,stun:3});
         }else if(target.kind==='friend'){
             net?.sendTo(who,{t:'opcircle',mode:'hit',from:'H',id:w.id,name:w.f.name,who,by:w.by,

@@ -119,13 +119,13 @@ export class OpushkaTotalDestruction {
             const k=1-dist/reach,push=3+6*k,up=(3+5*k)*Math.sqrt(d.harm);
             let hp=blastDamage(dist,R,TOTAL.POWER*d.harm);
             const owner=target.kind==='me'?S._myId():target.id;
-            const shield=S.shields.find(s=>s.by===owner&&!s.dead);
+            const shield=S.shields.find(s=>s.by===owner&&!s.dead&&!s.gods);
             if(shield)hp*=shield.sphere?.25:.5;
             hp=Math.round(hp);
             if(target.kind==='me'){
                 const by=d.by===owner?null:d.by;
-                if(api.player().flying)S._damage(hp,by);
-                else S.hurtMe(d.name,dir,by,{hp,push,up,stun:3*d.harm});
+                if(api.player().flying)S._damage(hp,by,d.name,k);
+                else S.hurtMe(d.name,dir,by,{hp,push,up,stun:3*d.harm,share:k});
             }else if(target.kind==='resident'){
                 api.village().hit(target.npc,hp,dir,d.by,{push,up,stun:3*d.harm});
             }else if(target.kind==='pig'){

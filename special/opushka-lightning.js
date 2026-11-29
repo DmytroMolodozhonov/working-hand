@@ -89,7 +89,7 @@ export class OpushkaLightning {
             const key='hit:'+m.by+':'+m.id;
             if(this.results.has(key))return;
             this.results.set(key,performance.now());
-            if(m.self)S._damage(DAMAGE.LightningStrike,null);
+            if(m.self)S._damage(DAMAGE.LightningStrike,null,'LightningStrike');
             else S.hurtMe('LightningStrike',new Vector3(...m.dir),m.by);
         }
     }
@@ -184,7 +184,7 @@ export class OpushkaLightning {
             if(shove.lengthSq()<.01)shove.set(dir?.x??0,0,dir?.z??1);
             shove.normalize();
             if(target.kind==='me'){
-                if(self)S._damage(DAMAGE.LightningStrike,null);
+                if(self)S._damage(DAMAGE.LightningStrike,null,'LightningStrike');
                 else S.hurtMe('LightningStrike',shove,by);
             }
             if(target.kind==='friend')net?.sendTo(who,{t:'oplightning',mode:'hit',from:'H',who,by,id:charge.id,self,dir:shove.toArray()});

@@ -44,6 +44,8 @@ import { OpushkaCircle } from './opushka-circle.js';
 import { OpushkaTotalDestruction } from './opushka-total-destruction.js';
 import { OpushkaSunRay } from './opushka-sun-ray.js';
 import { OpushkaHelios } from './opushka-helios.js';
+import { OpushkaGodsShield } from './opushka-gods-shield.js';
+import { PGODS } from '../src/game/ProtectionGods.js';
 import { overgrownPush, overgrownRange } from '../src/game/Overgrown.js';
 import { playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { isDrawdown } from '../src/game/Drawdown.js';
@@ -173,6 +175,7 @@ export const SPELLS = {
     FirefightingMaxima: { ru:'Firefighting Maxima', kind:'vacuum' },
     Cardilon: { ru:'Кардилон', kind:'utility' },
     SwordStrike: { ru:'Удар мечом', kind:'hit' },
+    ProtectionGods: {ru:'Protection Gods',kind:'shield',gods:true,sphere:false},
     Protection: { ru: 'Протекшн', kind: 'shield', hold: 3, sphere: false },
     ProtectionMaxima: { ru: 'Протекшн Максима', kind: 'shield', hold: 6, sphere: true },
 };
@@ -230,6 +233,7 @@ export class OpushkaSpells {
         this.totalRuin=new OpushkaTotalDestruction(this,SPELLS);
         this.sunRay=new OpushkaSunRay(this);
         this.helios=new OpushkaHelios(this);
+        this.godsShield=new OpushkaGodsShield(this,SPELLS);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -332,7 +336,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -419,6 +423,15 @@ export class OpushkaSpells {
         const water=S?.kind==='waterball'||this.waterball?.state&&(name==='Maxima'||name==='Ice');
         if ((!S&&!water) || S?.kind==='hit' || this.me.dead || this.me.stun > 0&&!['Stand','Stop'].includes(name) || this.me.frozen > 0&&name!=='FireMaxima') {
             if (S && !this.me.dead) this.api.hud(this.me.frozen > 0 ? '❄️ Во льду не поколдуешь' : '💫 Вы оглушены');
+            return;
+        }
+        if(this.godsShield.mine&&!S?.gods&&!['Lumos','LumosMaxima','LumosFlashlight','LumosAhead','LumosFollowing','Nox','Stop'].includes(name)){
+            this.api.hud('Сначала снимите божественную защиту командой «Стоп»');
+            return;
+        }
+        if(S?.gods){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
+            else this.godsShield.cast(name);
             return;
         }
         if(name==='Attack'){
@@ -932,6 +945,7 @@ export class OpushkaSpells {
             return this.api.standSpell?.()||false;
         }
         if(name==='Stop'){
+            this.godsShield?.stop();
             this.helios?.stop();
             this.sunRay?.cancel();
             this.drawdown?.stop();
@@ -1172,7 +1186,7 @@ export class OpushkaSpells {
 
     _cardilon() {
         if(this.api.net()?.active){this.api.hud('Кардилон доступен в одиночной «Опушке»');return;}
-        const id=this._myId(), shield=this.shields.find(sh=>sh.by===id&&!sh.sphere&&!sh.dead);
+        const id=this._myId(), shield=this.shields.find(sh=>sh.by===id&&!sh.gods&&!sh.sphere&&!sh.dead);
         if(!shield){this.api.hud('Сначала поднимите обычный Protection');return;}
         const p=this.api.player().pos.clone().add(new V3(0,1.04,0));
         let chosen=null, nearest=24**2;
@@ -1299,7 +1313,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(!SPELLS[name]||['context','wallrise','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios'].includes(SPELLS[name].kind))return false;
+        if(!SPELLS[name]||SPELLS[name].gods||['context','wallrise','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1312,7 +1326,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         if(SPELLS[m.n].kind==='overgrown'&&this.api.net()?.isHost){
@@ -1643,23 +1657,38 @@ export class OpushkaSpells {
     }
 
     // ----------------------------------------------------------------------------------------------- shields
-    _shield(name, o, d, by) {
+    _shield(name, o, d, by, {side}={}) {
         const S = SPELLS[name];
         const mesh = new THREE.Mesh(S.sphere ? this.shieldBall : this.shieldDisc, this.shieldMat.clone());
         mesh.material.uniforms.uT0.value = this.api.U.uTime.value;
         this.api.scene.add(mesh);
-        const sh = { name, by, sphere: S.sphere, t: 0, life: S.hold, mesh, pos: new V3(), dir: d.clone().setY(d.y * 0.4).normalize() };
-        this.shields = this.shields.filter((x) => { if (x.by === by) { x.mesh.removeFromParent(); return false; } return true; }); // (one shield each)
+        if(S.gods)mesh.material.uniforms.uCol.value.set(1,.71,.26);
+        const sh = { name, by, sphere: S.sphere, gods:!!S.gods, side, t: 0, life: S.gods?Infinity:S.hold, mesh, pos: new V3(), dir: d.clone().setY(d.y * 0.4).normalize() };
+        this.shields = this.shields.filter((x) => { if (x.by === by) { x.mesh.removeFromParent(); x.mesh.material.dispose(); return false; } return true; }); // (one shield each)
         this.shields.push(sh);
         this._placeShield(sh);
         this.sound('shield', sh.pos, 0.7);
-        for (let i = 0; i < 40; i++) this.glow.spawn(sh.pos, _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(1.2), 0xbfe3ff, rnd(0.02, 0.04), rnd(0.3, 0.6), { drag: 4 });
+        for (let i = 0; i < 40; i++) this.glow.spawn(sh.pos, _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(1.2), S.gods?PGODS.GOLD:0xbfe3ff, rnd(0.02, 0.04), rnd(0.3, 0.6), { drag: 4 });
     }
 
     _placeShield(sh) {
         const body = this._bodyOf(sh.by);
         if (!body) return;
         if (sh.sphere) sh.pos.set(body.x, body.y + 0.95, body.z);
+        else if(sh.gods){
+            const local=sh.by===this._myId(),peer=local?null:this.api.remotes().get(sh.by);
+            const grip=local&&this.api.armsLive()?this.waterGrip(sh.side):null;
+            const arm=peer?.arms?.dirs?.[sh.side],palm=peer?.rig?.fingers?.[sh.side]?.hb?.palm;
+            if(grip){
+                sh.dir.copy(grip.d);
+                sh.pos.copy(grip.p).addScaledVector(grip.d,.28);
+            }else{
+                const aim=this._beamHand({by:sh.by,dir:sh.dir.toArray()});
+                if(aim)sh.dir.copy(aim.dir).setY(aim.dir.y*.4).normalize();
+                if(arm?.ok&&palm)palm.getWorldPosition(sh.pos).addScaledVector(sh.dir,.28);
+                else sh.pos.copy(body).add(new V3(0,1.3,0)).addScaledVector(sh.dir,.75);
+            }
+        }
         else { const P = this.api.player(); if (sh.by === this._myId()) { this.api.camera.getWorldDirection(sh.dir); sh.dir.y *= 0.4; sh.dir.normalize(); }
             sh.pos.set(body.x, body.y + 1.3, body.z).addScaledVector(sh.dir, 0.75); void P; }
         sh.mesh.position.copy(sh.pos);
@@ -1675,7 +1704,7 @@ export class OpushkaSpells {
     /** Does a charge on its way from a to b meet a shield (not its own caster's)? → the shield */
     _shieldHit(a, b, by) {
         for (const sh of this.shields) {
-            if (sh.by === by) continue;
+            if (sh.dead||sh.by===by||sh.gods&&!sh.sphere&&_v.copy(a).sub(sh.pos).dot(sh.dir)<=0) continue;
             const r = sh.sphere ? 1.15 : 0.75;
             const t = segSphere(a, b, sh.pos, r);
             if (t === null) continue;
@@ -1721,7 +1750,9 @@ export class OpushkaSpells {
         this.cardilonLook?.update(dt);
         const wasInvisible=this.invisible;
         if(wasInvisible)this.stepInvisibility(dt);
-        if(!this.featherfall&&!this.waterWalk&&!this.followLight&&!this.drawdown?.mine&&!this.helios?.on&&!wasInvisible)this.mana=Math.min(this.maxMana,this.mana+dt);
+        const hadGods=!!this.godsShield.mine;
+        if(hadGods||this.shields.some(sh=>sh.gods))this.godsShield.update(dt);
+        if(!hadGods&&!this.featherfall&&!this.waterWalk&&!this.followLight&&!this.drawdown?.mine&&!this.helios?.on&&!wasInvisible)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {
             sh.t += dt; this._placeShield(sh); sh.mesh.material.uniforms.uTime.value = this.api.U.uTime.value;
             const fade = Math.min(1, sh.t * 6) * (1 - clamp((sh.t - sh.life + 0.6) / 0.6, 0, 1));
@@ -2091,7 +2122,8 @@ export class OpushkaSpells {
     _onShield(b, p, sh) {
         b.done = true;
         const G = this.glow;
-        for (let i = 0; i < 36; i++) G.spawn(p, _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(2.5), i % 2 ? b.S.color : 0xcfe8ff, rnd(0.02, 0.05), rnd(0.2, 0.45), { drag: 3 });
+        if(sh.gods&&sh.by===this._myId())this.godsShield.hit(b.name,null,1,true);
+        for (let i = 0; i < 36; i++) G.spawn(p, _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(2.5), i % 2 ? b.S.color : sh.gods?PGODS.GOLD:0xcfe8ff, rnd(0.02, 0.05), rnd(0.2, 0.45), { drag: 3 });
         sh.mesh.material.uniforms.uHit.value.copy(p); sh.mesh.material.uniforms.uHitT.value = this.api.U.uTime.value;
         this.sound('block', p, 0.8);
         if(b.S.incendiary&&(b.bounces=(b.bounces||0)+1)<=2){
@@ -2513,6 +2545,9 @@ export class OpushkaSpells {
     hurtMe(name, dir, by, o = null, clash = false) {
         const me = this.me, S = SPELLS[name], P = this.api.player();
         if (me.dead) return;
+        const pass=this.godsShield.hit(name,dir,o?.share??1);
+        if(pass<=0)return;
+        if(pass<1)o={...o,hp:(o?.hp??S.hp??0)*pass,push:(o?.push??S.push??0)*pass,up:(o?.up??S.toss??0)*pass};
         const anchored=this.circle?.visual.busy;
         if(S.slow){
             P.slowT=SLOW.TIME;
@@ -2551,7 +2586,11 @@ export class OpushkaSpells {
         this.api.fall?.(P, direction, energy);
     }
 
-    _damage(hp, by) {
+    _damage(hp, by, name=null, share=1) {
+        if(name){
+            hp*=this.godsShield.hit(name,null,share,true);
+            if(hp<=0)return;
+        }
         const me = this.me;
         if (this.noHarm) return; // (Creative: no health, as in the game's Creative — the spells still throw, stun and freeze)
         me.hp = Math.max(0, me.hp - hp);
@@ -2842,15 +2881,15 @@ function iceGeometry() {
 /** Protection: a shimmering, faintly hexagonal skin of light that rings where it is struck. */
 function shieldMaterial() {
     return new THREE.ShaderMaterial({
-        uniforms: { uA: { value: 0 }, uT0: { value: 0 }, uHit: { value: new V3(0, -999, 0) }, uHitT: { value: -99 }, uTime: { value: 0 } },
+        uniforms: { uCol:{value:new THREE.Color(.45,.7,1)}, uA: { value: 0 }, uT0: { value: 0 }, uHit: { value: new V3(0, -999, 0) }, uHitT: { value: -99 }, uTime: { value: 0 } },
         transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false,
         vertexShader: `varying vec3 vN,vP,vW;void main(){vN=normalize(normalMatrix*normal);vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vec4 mv=viewMatrix*w;vP=-mv.xyz;gl_Position=projectionMatrix*mv;}`,
-        fragmentShader: NOISE_GLSL + `uniform float uA,uT0,uHitT,uTime;uniform vec3 uHit;varying vec3 vN,vP,vW;
+        fragmentShader: NOISE_GLSL + `uniform float uA,uT0,uHitT,uTime;uniform vec3 uHit,uCol;varying vec3 vN,vP,vW;
           float hexd(vec2 p){p=abs(p);return max(p.x*0.866+p.y*0.5,p.y);}
           void main(){float fr=1.-abs(dot(normalize(vN),normalize(vP)));vec2 q=vW.xz*6.+vW.y*3.;vec2 g=vec2(q.x+q.y*0.577,q.y*1.155);vec2 c=floor(g)+0.5;
             float hx=smoothstep(0.42,0.5,hexd(fract(g)-0.5));float t=uTime;
             float hit=max(0.,1.-distance(vW,uHit)*1.5)*exp(-max(0.,(t-uHitT))*3.);
-            float a=uA*(0.04+fr*0.35+hx*0.1+hit*1.2+0.05*n3(vW*8.));gl_FragColor=vec4(vec3(0.45,0.7,1.)*a,a);}`,
+            float a=uA*(0.04+fr*0.35+hx*0.1+hit*1.2+0.05*n3(vW*8.));gl_FragColor=vec4(uCol*a,a);}`,
     });
 }
 
