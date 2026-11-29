@@ -469,7 +469,7 @@ test('Nihilis identifies both the host caster and a guest caster relayed by the 
         api: { armsLive: () => false, net: () => host,
             remotes: () => new Map([[guestId, { target: {}, P: { pos: new Vector3() } }]]) },
         aim: () => ({ o: new Vector3(0, 1, 0), d: new Vector3(0, 0, 1) }),
-        mana: 40, _myId: () => 'H', _succeeded: () => {},
+        mana: 40, _myId: () => 'H', _succeeded: () => {}, _targets: () => [],
     });
     const guestSpell = new OpushkaNihilis({ api: {}, _myId: () => 'another-guest' });
     hostSpell.fire = () => {};

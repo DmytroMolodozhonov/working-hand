@@ -1,6 +1,8 @@
 import { AdditiveBlending, Vector3 } from 'three';
+import { pickBody } from '../src/game/Duel.js';
+import { duelRange } from '../src/game/DuelRange.js';
 import { Nihilis } from '../src/game/Nihilis.js';
-import { NIHIL, blackWound, inCone, woundHp } from '../src/game/NihilisRules.js';
+import { NIHIL, blackWound, inCone, nihilDuelDamage, woundHp } from '../src/game/NihilisRules.js';
 
 const vector=value=>Array.isArray(value)&&value.length===3&&value.every(Number.isFinite);
 
@@ -30,13 +32,50 @@ export class OpushkaNihilis extends Nihilis {
         }
         const {o,d}=spells.aim(false);
         if(!spells.noHarm&&spells.mana<NIHIL.COST){api.hud('Не хватает маны');return false;}
+        const reach=duelRange(spells.mana,{creative:spells.noHarm})*.52;
+        const target=this.duelTarget(o,d,reach);
         this._at=now;
         if(!spells.noHarm)spells.mana-=NIHIL.COST;
         const by=spells._myId();
-        this.fire(o,d,by);
-        api.net()?.send({t:'opnihilis',by,o:o.toArray(),d:d.toArray()});
-        spells._succeeded('Nihilis');
+        if(target){
+            d.copy(target).sub(o).normalize();
+            const id=by+':'+(++spells._seq);
+            spells.noteInvisibleAction(by);
+            spells._spawn('NihilisDuel',o,d,by,id,true,reach);
+            api.net()?.send({t:'cast',n:'NihilisDuel',o:o.toArray(),d:d.toArray(),id,reach},true);
+        }else{
+            this.fire(o,d,by);
+            api.net()?.send({t:'opnihilis',by,o:o.toArray(),d:d.toArray()});
+            spells._succeeded('Nihilis');
+        }
         return true;
+    }
+
+    duelTarget(origin,dir,reach) {
+        const bodies=this.spells._targets().filter(target=>target.kind!=='me').map(target=>({
+            target,r:target.r,
+            a:target.h?target.base.clone().add(new Vector3(0,target.r,0)):target.c,
+            b:target.h?target.base.clone().add(new Vector3(0,target.h-target.r,0)):target.c,
+        }));
+        const hit=pickBody(origin,dir,bodies,reach);
+        if(!hit)return null;
+        const {target,a,b}=hit.body;
+        if(target.kind!=='friend'&&!target.npc?.mage)return null;
+        const point=a.clone().lerp(b,hit.k);
+        return this.spells._worldHit(origin,point,0)?null:point;
+    }
+
+    darkness(id) {
+        const {spells,api}=this;
+        if(id===spells._myId())return spells.dark;
+        const peer=api.remotes().get(id);
+        if(peer)return peer.dark;
+        const person=api.village?.()?.people.find(npc=>npc.id===id);
+        return person?.darkLevel?{level:person.darkLevel,skin:person.darkLevel}:null;
+    }
+
+    passesDome(shield) {
+        return shield.sphere&&!shield.gods&&this.darkness(shield.by)?.level>0;
     }
 
     fire(o,d,by) {
@@ -70,20 +109,22 @@ export class OpushkaNihilis extends Nihilis {
             shield=>!(level>0&&shield.by===target&&shield.sphere&&!shield.gods));
     }
 
-    hurtPlayer(by) {
+    hurtPlayer(by,clash=false) {
         const {spells,api}=this,level=spells.dark.level;
         if(spells.me.dead||by===spells._myId()||level<=0)return;
         const regularDome=spells.shields.find(sh=>sh.by===spells._myId()&&!sh.dead&&sh.sphere&&!sh.gods);
         if(regularDome)spells.shatterShield(regularDome);
-        spells._damage(woundHp(blackWound(level),spells.me.maxHp||20),by,'Nihilis');
+        const damage=clash?nihilDuelDamage(level):woundHp(blackWound(level),spells.me.maxHp||20);
+        spells._damage(damage,by,'Nihilis');
         this._crumble(api.player().pos.clone().add(new Vector3(0,1,0)),.5);
     }
 
-    hurtResident(npc,d,by) {
+    hurtResident(npc,d,by,clash=false) {
         const level=npc.darkLevel||0;
         if(level<=0||npc.dead)return;
         for(const sh of this.spells.shields)if(sh.by===npc.id&&sh.sphere&&!sh.gods)sh.dead=true;
-        this.api.village().hit(npc,woundHp(blackWound(level),npc.maxHp||npc.hp),d,by);
+        const damage=clash?nihilDuelDamage(level):woundHp(blackWound(level),npc.maxHp||npc.hp);
+        this.api.village().hit(npc,damage,d,by);
         this._crumble(npc.pos.clone().add(new Vector3(0,1,0)),.5);
     }
 

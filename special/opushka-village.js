@@ -1,7 +1,9 @@
 import { inRuin } from '../src/world/Ruin.js';
 import * as THREE from 'three';
 import { createRng } from '../src/core/math.js';
-import { darkMageLevel } from '../src/game/DarkMagic.js';
+import { darkMageLevel, wizardDetects } from '../src/game/DarkMagic.js';
+import { knowsNihilis } from '../src/game/MonsterFear.js';
+import { NIHIL } from '../src/game/NihilisRules.js';
 import { OUTFITS, fitArmor, residentWardrobe } from './opushka-appearance.js';
 import { makePiece, makeRobe } from '../src/game/ArmorTypes.js';
 import { disposeModel, isGodGift } from '../src/game/ItemTypes.js';
@@ -1363,6 +1365,10 @@ export class OpushkaVillage {
                 patrol: court?.clone(), mage, stall, town:this, mass:profile.mass };
             person.maxHp=person.hp;
             person.darkLevel=profile.role==='wizard'?darkMageLevel(person.id,this.kind==='castle'?'town':stall?'merchant':'small'):0;
+            if(mage){
+                person.rank=profile.role==='vizier'?'teacher':i===1?'adept':'novice';
+                person.knowsNihilis=knowsNihilis(person);
+            }
             const role=profile.role==='vizier'?'advisor':profile.role==='resident'||profile.role==='wizard'?'farmer':profile.role;
             person.brain=new VillagerBrain({id:person.id,name,role,castleName:'Серый Кряж',kingName:'Эдгар',female},
                 ()=>({castleName:'Серый Кряж',kingName:'Эдгар',timeOfDay:'day',danger:person.alert>0,trade:stall?.trade?.ru}));
@@ -1620,8 +1626,13 @@ export class OpushkaVillage {
                 if(!confusedMiss(person,this.rand))this.api.strike(...hit);
             });
             if (casting) {
+                const counterDark=person.knowsNihilis&&person.mana>=NIHIL.COST&&wizardDetects(this.api.darkness?.(person.caster)?.skin);
                 if(confusedMiss(person,this.rand))person.castDelay=2;
-                else if (this.api.cast(person, enemy, 'Jolt')) { person.mana -= 8; person.castDelay = 2 + this.rand() * 1.5; }
+                else if (this.api.cast(person,enemy,counterDark?'NihilisDuel':'Jolt')) {
+                    person.mana-=counterDark?NIHIL.COST:8;
+                    person.castDelay=2+this.rand()*1.5;
+                    if(counterDark)this.api.talk?.()?.say(person,'Nihilis Atra!',false,'threat');
+                }
                 else person.castDelay = 0.55;
             }
         }

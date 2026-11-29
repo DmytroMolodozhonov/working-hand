@@ -19,6 +19,7 @@
  * he stands where he was; two friends with one name — the network numbers them («Игрок 2»); a guest's pig never decides anything itself.
  */
 import { Network } from '../src/net/Network.js';
+import { clampDark } from '../src/game/DarkMagic.js';
 import { attachBeltWand } from './opushka-inventory.js';
 import { limpPose } from './opushka-ragdoll.js';
 
@@ -177,7 +178,9 @@ export class OpushkaNet {
         const fl = (P.grounded ? 1 : 0) | (P.crouch ? 2 : 0) | (P.airStyle === 'leap' ? 4 : 0) | (P.view === 'third' ? 8 : 0) | (P.flying ? 16 : 0);
         const look = this.api.look?.();
         const appearance = look ? [look.skin, look.hairColor, look.topColor, look.hair, look.face] : undefined;
-        return { t: 'p', appearance, s: [r2(P.pos.x), r2(P.pos.y), r2(P.pos.z), r3(P.faceYaw), r3(P.yaw), r3(P.pitch), r2(P.vel.x), r2(P.vel.z), r2(P.vy), fl, r2(P.landT || 0), this.spells?.stateBits() || 0], a: [arm('L'), arm('R')], c: curl, limp:limpPose(rig,P.pos), lf:this.spells?.followPose(), wb:this.spells?.waterball?.pose(), ft:P.magicTilt ? r2(P.magicTilt) : undefined };
+        const dark=this.spells?.dark;
+        return { t: 'p', appearance, s: [r2(P.pos.x), r2(P.pos.y), r2(P.pos.z), r3(P.faceYaw), r3(P.yaw), r3(P.pitch), r2(P.vel.x), r2(P.vel.z), r2(P.vy), fl, r2(P.landT || 0), this.spells?.stateBits() || 0], a: [arm('L'), arm('R')], c: curl, limp:limpPose(rig,P.pos), lf:this.spells?.followPose(), wb:this.spells?.waterball?.pose(), ft:P.magicTilt ? r2(P.magicTilt) : undefined,
+            dark:dark?.level?[dark.level,dark.skin]:undefined };
     }
 
     _pigs() {
@@ -361,6 +364,12 @@ export class OpushkaNet {
         T.vyWas = T.vy;
         T.x = s[0]; T.y = s[1]; T.z = s[2]; T.fy = s[3]; T.yaw = s[4]; T.pitch = s[5]; T.vx = s[6]; T.vz = s[7]; T.vy = s[8];
         R.st = s[11] | 0; R.dead = !!(R.st & 8);
+        const dark=Array.isArray(m.dark)&&m.dark.length===2&&m.dark.every(Number.isFinite)&&!R.dead?m.dark:null;
+        if(dark){
+            R.dark??={level:0,skin:0};
+            R.dark.level=clampDark(dark[0]);
+            R.dark.skin=Math.min(R.dark.level,clampDark(dark[1]));
+        }else R.dark=null;
         const wb=m.wb;
         if(!R.dead&&Array.isArray(wb)&&wb.length===4&&wb.every(Number.isFinite)&&wb[3]>=.05&&wb[3]<=1.6&&Math.hypot(wb[0]-s[0],wb[1]-s[1],wb[2]-s[2])<8){
             R.waterBall??={pos:new this.api.THREE.Vector3(),radius:0};
