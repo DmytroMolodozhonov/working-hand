@@ -5,7 +5,7 @@ import { elementK } from '../src/game/HeroElement.js';
 
 const V3=Vector3,up=new V3(0,1,0),point=new V3();
 const safePoint=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);
-const wardOps=new Set(['new','set','grow','grant']);
+const wardOps=new Set(['new','set','grow','grant','feed']);
 
 export class OpushkaHouseWards extends HouseWards {
     constructor(spells) {
@@ -22,6 +22,9 @@ export class OpushkaHouseWards extends HouseWards {
             playerName:id=>api.nameOf(id),
             combat:{
                 get enabled(){return !spells.noHarm;},
+                get dead(){return spells.me.dead;},
+                get frozen(){return spells.me.frozen;},
+                get stunned(){return spells.me.stun;},
                 get fatigue(){return spells.mana;},
                 set fatigue(value){spells.mana=value;},
                 costOf:cost,
@@ -77,6 +80,7 @@ export class OpushkaHouseWards extends HouseWards {
 
     _hand() {
         const S=this.spells,api=this.api;
+        if(S.me.dead||S.me.frozen||S.me.stun)return null;
         const free=S.noHarm&&!api.wandHeld?.();
         if(!free&&(!api.wandHeld?.()||S.me.wandOut)||api.armRaised?.()===false)return null;
         const side=api.wandHand?.()||'R',hand=free&&api.armsLive()?S.waterGrip(side):null;
@@ -161,6 +165,16 @@ export class OpushkaHouseWards extends HouseWards {
             }
         }
         super.update(dt);
+    }
+
+    stopFeed() {
+        if(this.auth||!this.feeding?.acc)return super.stopFeed();
+        const pending=this.feeding;
+        this._sendFeed(pending,pending.acc,false);
+        pending.acc=0;
+        this.feeding=null;
+        this.log.push({ev:'feedEnd',id:pending.id});
+        return true;
     }
 
     sync(id,net) {
