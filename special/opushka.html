@@ -179,7 +179,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -190,7 +190,7 @@ window.__mpNet = mpNet;
 // (the battle spells — special/opushka-spells.js: the game's words, the wand in the fist; a blast dents this world's ground)
 const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() { return camera; }, get U() { return U; }, get renderer() { return renderer; }, player: () => player, rig: () => charRig, charRoot: () => charRoot, wandHand:()=>wandHand, wandHeld:()=>inventory?.wandInHand()??true,reveal:()=>inspectHeld(false),ignite:()=>inspectHeld(true),
   get pigs() { return pigs; }, village:()=>village, loot:()=>caveLoot, gather:(o,d)=>gatherSand(o,d), waterAt:(x,z)=>waterAt(x,z), groundH: (x, z) => groundH(x, z), solid: (x,y,z) => surfaceDensity(x,y,z), dent: (x, z, r, d, y) => dentGround(x, z, r, d, y), trees: () => treesNear(), rocks: () => rocksAll(),
-  net: () => (mpNet.on ? mpNet.net : null), remotes: () => mpNet.remotes, audio: () => audio.ctx, playing: () => playing, armsLive: () => zns.live(), running: () => !!zns.raw?.isRunning, keysOff: () => AUTO, voiceSettings:zns.set,
+  net: () => (mpNet.on ? mpNet.net : null), remotes: () => mpNet.remotes, audio: () => audio.ctx, effectsGain:()=>audio.effectsGain, playing: () => playing, armsLive: () => zns.live(), running: () => !!zns.raw?.isRunning, keysOff: () => AUTO, voiceSettings:zns.set,
   hud: (t) => spellHud(t), pain: (k) => painFlash(k), setLocked: (b) => { player.locked = b; }, nameOf: (id) => mpNet.net?.players.get(id)?.name || 'другой волшебник',
   fall:(state,direction,force)=>tipAvatar(charRig,state,direction,force),stand:()=>standLimp(charRig),
   recover:(state)=>recoverLimp(charRig,bodyWorld,state),
@@ -3332,6 +3332,9 @@ function updatePigs(dt){
 }
 /* ============================== AUDIO ============================== */
 const audio={ctx:null,start(){if(this.ctx)return;try{const C=new (window.AudioContext||window.webkitAudioContext)();this.ctx=C;
+    let volume=20;
+    try{volume=Number(JSON.parse(localStorage.getItem('zns-settings')||'{}')?.['zombie-vol']??20);}catch{}
+    this.effectsGain=C.createGain();this.effectsGain.gain.value=clamp(Number.isFinite(volume)?volume/100:.2,0,1);this.effectsGain.connect(C.destination);
     const len=C.sampleRate*4,buf=C.createBuffer(1,len,C.sampleRate),d=buf.getChannelData(0);let last=0;for(let i=0;i<len;i++){const w=Math.random()*2-1;last=(last+0.02*w)/1.02;d[i]=last*3.5;}
     const wb=C.createBufferSource();wb.buffer=buf;wb.loop=true;const lp=C.createBiquadFilter();lp.type='lowpass';lp.frequency.value=500;this.wind=C.createGain();this.wind.gain.value=0.0;
     wb.connect(lp).connect(this.wind).connect(C.destination);wb.start();

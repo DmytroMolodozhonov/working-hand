@@ -44,6 +44,36 @@ test('Gods shield holds an area hit and lets only the unpaid portion of a divine
     assert.equal(shield.dead, true);
 });
 
+test('Kidarius charges a struck shield once and applies its remainder only to the holder', () => {
+    const spells=Object.create(OpushkaSpells.prototype);
+    const packets=[];
+    spells.api={net:()=>({send:packet=>packets.push(packet)}),pain:()=>{}};
+    spells.glow={spawn:()=>{}};
+    spells.flash=spells.sound=()=>{};
+    spells.me={hp:1000};
+    const direction=new Vector3(1,0,0);
+    const ordinary={by:'me',castId:'blue'};
+    spells.shields=[ordinary];
+    spells.godsShield=new OpushkaGodsShield(spells,SPELLS);
+
+    spells.mana=550;
+    spells.kidariusHit(direction,'other',ordinary);
+    assert.equal(spells.mana,50);
+    assert.equal(spells.me.hp,1000);
+    spells.kidariusHit(direction,'other',ordinary);
+    assert.equal(spells.me.hp,500);
+    assert.equal(ordinary.dead,true);
+    assert.deepEqual(packets,[{t:'opkidarius-shatter',id:'blue'}]);
+
+    const divine={by:'me',gods:true,dir:direction.clone().negate(),pos:new Vector3()};
+    spells.shields=[divine];
+    spells.mana=250;
+    spells.kidariusHit(direction,'other',divine);
+    assert.equal(spells.mana,0);
+    assert.equal(spells.me.hp,250);
+    assert.equal(divine.dead,true);
+});
+
 test('Wave Attack needs enough connected mapped water, even when humidity magic is active', () => {
     const point=new Vector3(), groundH=()=>-4;
     assert.equal(waveWater({ groundH, waterAt: () => false, humidity: true }, point), false);
