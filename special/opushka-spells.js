@@ -161,6 +161,7 @@ export const SPELLS = {
     Rescue: {ru:'Rescue',kind:'rescue'},
     VisibleGodi: {ru:'Visible Godi',kind:'seeSteam'},
     Brainrot: {ru:'Брейнрот',kind:'brainrot'},
+    BrainrotMaxima: {ru:'Брейнрот Максима',kind:'brainrot'},
     Attack: {ru:'Атак',kind:'context'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
@@ -380,7 +381,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -551,7 +552,7 @@ export class OpushkaSpells {
         if(S?.kind==='rescue'){this.wounds.cast();return;}
         if(S?.kind==='brainrot'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
-            else this.brainrot.cast();
+            else this.brainrot.cast(name);
             return;
         }
         if(S?.kind==='seeSteam'){
@@ -3045,7 +3046,7 @@ export class OpushkaSpells {
             thud: mk(1.6, (d, n) => { let y = 0; for (let i = 0; i < n; i++) { const t = i / sr; y += (noise() - y) * 0.03; d[i] = (y * 3 + Math.sin(2 * Math.PI * (55 - 20 * t) * t) * 1.2) * Math.exp(-t * 3.5) + (Math.random() < 0.01 * Math.exp(-t * 2) ? noise() * 0.4 : 0); } }),
             shatter: mk(0.9, (d, n) => { for (let i = 0; i < n; i++) { const t = i / sr; d[i] = (Math.random() < 0.05 * Math.exp(-t * 4) ? noise() : 0) + Math.sin(2 * Math.PI * 3520 * t) * 0.1 * Math.exp(-t * 7); } }),
         };
-        for(const kind of ['fxKidarius','fxKidariusBlast','fxElectrum','loopElectrum','fxAxis','fxAxisTurn','fxPilbidrio','fxDie','fxNihilis','fxBrainrot'])this.prepareSpellSound(C,kind);
+        for(const kind of ['fxKidarius','fxKidariusBlast','fxElectrum','loopElectrum','fxAxis','fxAxisTurn','fxPilbidrio','fxDie','fxNihilis','fxBrainrot','fxBrainrotMaxima'])this.prepareSpellSound(C,kind);
     }
 
     prepareSpellSound(C,kind) {

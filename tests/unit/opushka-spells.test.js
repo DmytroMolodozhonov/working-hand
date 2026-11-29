@@ -529,3 +529,15 @@ test('Brainrot recognizes the host as a humanoid target when judging a guest cas
     assert.equal(brainrot.target(from, look, 'guest'), host);
     assert.equal(brainrot.target(from, look, 'H'), animal);
 });
+
+test('Brainrot Maxima picks up to eight visible nearby animals and skips humanoids and allies', () => {
+    const animals = Array.from({length: 12}, (_, i) => ({ kind: 'pig', i, c: new Vector3(0, 1, 4 + i) }));
+    const resident = { kind: 'resident', id: 'resident', c: new Vector3(0, 1, 2) };
+    const brainrot = new OpushkaBrainrot({
+        api: { scene: new Scene() }, _myId: () => 'H',
+        _targets: () => [resident, ...animals], _worldHit: (from, to) => to === animals[1].c,
+    });
+    brainrot.followers.set(0, { by: 'H' });
+    const found = brainrot.targets(new Vector3(0, 1, 0), new Vector3(0, 0, 1), 'H', true);
+    assert.deepEqual(found.map(a => a.i), [2, 3, 4, 5, 6, 7, 8, 9]);
+});

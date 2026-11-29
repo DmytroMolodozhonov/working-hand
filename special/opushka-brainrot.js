@@ -5,6 +5,7 @@ import { SPELL_COST } from '../src/game/SpellCosts.js';
 import { pickBody } from '../src/game/Duel.js';
 
 const reach = 30;
+const groupLimit = 8;
 const up = new Vector3(0, 1, 0);
 const point = value => Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
 const direction = value => point(value) && Math.abs(value.reduce((sum, v) => sum + v ** 2, 0) - 1) < .04;
@@ -33,23 +34,24 @@ export class OpushkaBrainrot {
         return [...this.followers.values()].some(follower => follower.by === by);
     }
 
-    cast() {
+    cast(name) {
         const { spells, api } = this;
         if (this.pending || this.clock - this.last < 1.2) return;
         const origin = api.player().pos.clone().addScaledVector(up, 1.57);
         const look = api.camera.getWorldDirection(new Vector3());
-        const by = spells._myId(), target = this.target(origin, look, by);
-        if (target?.kind === 'resident' || target?.kind === 'friend') { api.hud('«Брейнрот» не действует на людей'); return; }
-        if (!target) { api.hud('Посмотрите на существо и скажите «Брейнрот»'); return; }
-        const cost = spells.noHarm ? 0 : SPELL_COST.Brainrot;
+        const by = spells._myId(), group = name === 'BrainrotMaxima';
+        const targets = this.targets(origin, look, by, group);
+        if (!group && targets[0] && targets[0].kind !== 'pig') { api.hud('«Брейнрот» не действует на людей'); return; }
+        if (!targets.length) { api.hud(group ? 'Посмотрите на группу существ и скажите «Брейнрот Максима»' : 'Посмотрите на существо и скажите «Брейнрот»'); return; }
+        const cost = spells.noHarm ? 0 : SPELL_COST[name];
         if (spells.mana < cost) { api.hud('Не хватает маны'); return; }
         spells.mana -= cost;
         this.last = this.clock;
         const id = ++spells._seq, net = api.net();
         if (net?.isClient) {
             this.pending = { id, cost, time: this.clock };
-            net.send({ t: 'opbrainrot', mode: 'ask', id, o: origin.toArray(), d: look.toArray() });
-        } else this.launch(target, origin, by, id, net);
+            net.send({ t: 'opbrainrot', mode: 'ask', id, group, o: origin.toArray(), d: look.toArray() });
+        } else this.launch(targets, origin, by, id, net, group);
     }
 
     target(origin, look, by) {
@@ -68,35 +70,56 @@ export class OpushkaBrainrot {
         return best;
     }
 
-    launch(target, origin, by, id, net) {
+    targets(origin, look, by, group) {
+        if (!group) {
+            const target = this.target(origin, look, by);
+            return target ? [target] : [];
+        }
+        const picks = [];
+        for (const body of this.spells._targets()) {
+            if (body.kind !== 'pig' || this.followers.get(body.i)?.by === by) continue;
+            const delta = body.c.clone().sub(origin), distance = delta.length();
+            if (distance > reach) continue;
+            const angle = look.angleTo(delta);
+            if (angle > 1.2 || angle > .5 && distance > 10 || this.spells._worldHit(origin, body.c, 0)) continue;
+            picks.push({ body, distance });
+        }
+        return picks.sort((a, b) => a.distance - b.distance).slice(0, groupLimit).map(pick => pick.body);
+    }
+
+    launch(targets, origin, by, id, net, group) {
         const from = origin.clone().addScaledVector(up, .65);
-        const data = { id, by, i: target.i, o: from.toArray(), p: target.c.toArray() };
-        this.show(data);
-        this.incoming.push({ ...data, at: this.clock + Math.min(2.5, from.distanceTo(target.c) / 11 + .3) });
-        if (net?.isHost) net.send({ t: 'opbrainrot', mode: 'cast', ...data });
+        if (group) this.cancel(by);
+        for (const target of targets) {
+            const data = { id, by, i: target.i, o: from.toArray(), p: target.c.toArray(), group };
+            this.show(data);
+            this.incoming.push({ ...data, at: this.clock + Math.min(2.5, from.distanceTo(target.c) / 11 + .3) });
+            if (net?.isHost) net.send({ t: 'opbrainrot', mode: 'cast', ...data });
+        }
     }
 
     show(data) {
         const origin = new Vector3(...data.o);
-        SpellManager.prototype.castBrainrot.call(this.fx, origin, new Vector3(...data.p).sub(origin));
+        SpellManager.prototype.castBrainrot.call(this.fx, origin, new Vector3(...data.p).sub(origin), data.group === true);
         if (this.pending?.id === data.id && data.by === this.spells._myId()) this.pending = null;
         this.spells.noteInvisibleAction(data.by);
     }
 
-    bind(i, by, publish = true) {
+    bind(i, by, publish = true, group = false) {
         const pig = this.api.pigs[i];
         if (!pig || pig.dead || this.followers.get(i)?.by === by) return false;
-        this.free(by, publish);
+        if (!group) this.free(by, publish);
         this.unbind(i, false);
         const ring = new Mesh(this.ringGeo, this.ringMat);
         ring.rotation.x = -Math.PI / 2;
         this.api.scene.add(ring);
-        this.followers.set(i, { by, ring, until: this.clock + SERVANT.TIME / 1000, strikeAt: 0 });
+        this.followers.set(i, { by, ring, until: this.clock + SERVANT.TIME / 1000, strikeAt: 0, group });
         this.spells.flash(pig.pos.clone().addScaledVector(up, .65), 0xd06cff, 1.35, .24);
-        if (publish) this.api.net()?.send({ t: 'opbrainrot', mode: 'bind', by, i });
+        if (publish) this.api.net()?.send({ t: 'opbrainrot', mode: 'bind', by, i, group });
         if (by === this.spells._myId()) {
-            this.spells._succeeded('Brainrot');
-            this.api.hud('Существо следует за вами. «Атак» — указать цель');
+            this.spells._succeeded(group ? 'BrainrotMaxima' : 'Brainrot');
+            const count = [...this.followers.values()].filter(follower => follower.by === by).length;
+            this.api.hud(group ? 'Подчинено существ: ' + count : 'Существо следует за вами. «Атак» — указать цель');
         }
         return true;
     }
@@ -123,7 +146,7 @@ export class OpushkaBrainrot {
         if (!target) { api.hud('Укажите на цель и скажите «Атак»'); return true; }
         if (net?.isClient) net.send({ t: 'opbrainrot', mode: 'order', o: o.toArray(), d: d.toArray() });
         else this.order(by, target.id);
-        api.hud('Слуга идёт в бой');
+        api.hud('Слуги идут в бой');
         return true;
     }
 
@@ -163,10 +186,11 @@ export class OpushkaBrainrot {
             const origin = new Vector3(...m.o), look = new Vector3(...m.d);
             if (peer.P.pos.distanceToSquared(origin) > 4 ** 2) return;
             if (mode === 'ask' && Number.isSafeInteger(id)) {
-                const target = this.target(origin, look, from);
-                if (target?.kind !== 'pig' || this.incoming.some(cast => cast.by === from)) {
+                const group = m.group === true;
+                const targets = this.targets(origin, look, from, group);
+                if (!targets.length || targets[0].kind !== 'pig' || this.incoming.some(cast => cast.by === from)) {
                     net.sendTo(from, { t: 'opbrainrot', from: 'H', mode: 'reject', id });
-                } else this.launch(target, origin, from, id, net);
+                } else this.launch(targets, origin, from, id, net, group);
             } else if (mode === 'order' && [...this.followers.values()].some(follower => follower.by === from)) {
                 const target = this.attackTarget(origin, look, from);
                 if (target) this.order(from, target.id);
@@ -176,13 +200,13 @@ export class OpushkaBrainrot {
         if (!net.isClient || from !== 'H') return;
         if (mode === 'cast' && point(m.o) && point(m.p)) this.show(m);
         if (mode === 'reject' && this.pending?.id === id) this.refund();
-        if (mode === 'bind' && typeof by === 'string' && Number.isSafeInteger(i)) this.bind(i, by, false);
+        if (mode === 'bind' && typeof by === 'string' && Number.isSafeInteger(i)) this.bind(i, by, false, m.group === true);
         if (mode === 'free' && Number.isSafeInteger(i)) this.unbind(i, false);
     }
 
     sync(peer, net) {
         for (const [i, follower] of this.followers) {
-            net.sendTo(peer, { t: 'opbrainrot', from: 'H', mode: 'bind', i, by: follower.by });
+            net.sendTo(peer, { t: 'opbrainrot', from: 'H', mode: 'bind', i, by: follower.by, group: follower.group });
         }
     }
 
@@ -206,7 +230,7 @@ export class OpushkaBrainrot {
         if (!net?.isClient) {
             this.incoming = this.incoming.filter(cast => {
                 if (cast.at > this.clock) return true;
-                if (this.body(cast.by)) this.bind(cast.i, cast.by);
+                if (this.body(cast.by)) this.bind(cast.i, cast.by, true, cast.group);
                 return false;
             });
         }
