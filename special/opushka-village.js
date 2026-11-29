@@ -1496,7 +1496,8 @@ export class OpushkaVillage {
             const { pos, vel, profile, rig } = person;
             tickSlow(person,dt);
             const nearby = pos.distanceToSquared(player.pos) < 100 ** 2;
-            rig.holder.visible = nearby;
+            rig.holder.visible = nearby&&!person.burst;
+            if(person.burst)continue;
             if (!nearby) { if (rig.cape) rig.cape.mesh.visible = false; continue; }
             person.hurt = Math.max(0, person.hurt - dt);
             person.alert = Math.max(0, person.alert - dt);
@@ -1799,6 +1800,23 @@ export class OpushkaSettlements {
         npc.sword=null;
     }
     stripArmor(npc) { npc.town.stripArmor(npc); }
+
+    dropBurstGear(npc) {
+        const inv=npc.town.inventory;
+        if(!inv)return;
+        this.disarm(npc);
+        const {rig}=npc;
+        if(npc.sword){
+            const sword=npc.sword.model;
+            inv.throwLoose({kind:'weapon',type:'sword'},sword,{vel:new V3(.9,1.8,.7)});
+            sword.removeFromParent();
+            disposeModel(sword);
+            rig.fingers.R.grip=null;
+            npc.sword=null;
+        }
+        inv.scatterArmor(npc.armor||[],npc.pos);
+        npc.armor=[];
+    }
 
     blast(p,power,radius,visited,caster) {
         const alarms=new Set();

@@ -12,6 +12,7 @@ import { OpushkaWave, waveWater } from '../../special/opushka-wave.js';
 import { OpushkaGodsShield } from '../../special/opushka-gods-shield.js';
 import { OpushkaElectrum } from '../../special/opushka-electrum.js';
 import { axisPresetPhase, axisSun } from '../../special/opushka-axis.js';
+import { OpushkaPilbidrio } from '../../special/opushka-pilbidrio.js';
 
 const landscape = {
     groundH: () => -5,
@@ -359,4 +360,40 @@ test('Axis starts on the selected lighting preset and follows the right side of 
         assert.ok(start.distanceTo(direction) < 0.005);
         assert.equal(after.y < start.y, setting);
     }
+});
+
+test('Pilbidrio carries the former mana only into the victim’s bones at the lethal threshold', () => {
+    const position = new Vector3(2, 4, 6);
+    const spells = {
+        _myId: () => 'H', _seq: 0, me: { hp: 81, dead: 0 }, maxMana: 970,
+        successes: new Set(['Jolt']), _wandLampOff: () => {}, sound: () => {},
+        _damage(amount) {
+            this.me.hp = Math.max(0, this.me.hp - amount);
+            if (!this.me.hp) {
+                this.me.dead = 6;
+                this.maxMana = 30;
+                this.successes.clear();
+            }
+        },
+        api: {
+            net: () => null, scene: new Scene(), liftFloor: () => 3,
+            player: () => ({ pos: position, faceYaw: 1.25 }),
+        },
+    };
+    const pilbidrio = new OpushkaPilbidrio(spells);
+    pilbidrio.burstAt = () => {};
+
+    pilbidrio.hitPlayer(80, 'opponent');
+    assert.equal(spells.me.hp, 1);
+    assert.equal(pilbidrio.bones.size, 0);
+    spells.me.hp = 80;
+    pilbidrio.hitPlayer(80, 'opponent');
+    assert.equal(spells.me.dead, 6);
+    assert.equal(spells.maxMana, 30);
+    assert.equal(pilbidrio.bones.size, 1);
+    const [bones] = pilbidrio.snapshot();
+    assert.deepEqual(bones.p, [2, 3, 6]);
+    assert.deepEqual(bones.legacy, { maxMana: 970, firstSpells: ['Jolt'] });
+    pilbidrio.hitPlayer(80, 'opponent');
+    assert.equal(pilbidrio.bones.size, 1);
 });

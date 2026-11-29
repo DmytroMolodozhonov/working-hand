@@ -72,6 +72,7 @@ export class OpushkaNet {
             this.spells?.weather?.sync(id,net);
             this.spells?.helios?.sync(id,net);
             this.spells?.axis?.sync(id,net);
+            this.spells?.pilbidrio?.sync(id,net);
         });
         net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
@@ -114,7 +115,7 @@ export class OpushkaNet {
         const now = performance.now();
         for (const R of this.remotes.values()) {
             if (!R.target) continue;
-            const hidden=!!(R.st&64)&&!R.dead;
+            const hidden=!!(R.st&256)||!!(R.st&64)&&!R.dead;
             R.tag.visible=!hidden;
             if(!hidden)this._others.push(R.P.pos);
             if (!R.rig) continue;
@@ -181,7 +182,7 @@ export class OpushkaNet {
 
     _pigs() {
         const a = [];
-        for (const pg of this.api.pigs) a.push(r2(pg.pos.x), r2(pg.pos.y), r2(pg.pos.z), r3(pg.yaw), Math.max(0, PIG_STATES.indexOf(pg.state)), r2(pg.glide || 0), (pg.dead ? 1 : 0) | (pg.frozen > 0 ? 2 : 0));
+        for (const pg of this.api.pigs) a.push(r2(pg.pos.x), r2(pg.pos.y), r2(pg.pos.z), r3(pg.yaw), Math.max(0, PIG_STATES.indexOf(pg.state)), r2(pg.glide || 0), (pg.dead ? 1 : 0) | (pg.frozen > 0 ? 2 : 0) | (pg.burst?4:0));
         return { t: 'pigs', a };
     }
 
@@ -313,6 +314,7 @@ export class OpushkaNet {
         if(net.isHost&&m.t==='opwhirl-finish'&&m.from){this.spells?.whirl?.resolve(m.from,m);return;}
         if(net.isClient&&m.from==='H'&&m.t==='opwhirl'){this.spells?.whirl?.receive(m);return;}
         if (net.isClient && m.from === 'H' && m.t === 'opclash') { this.spells?.netClash(m); return; }
+        if(m.t==='oppilbidrio'){this.spells?.pilbidrio?.message(m,net);return;}
         if(m.t==='opelectrum'){this.spells?.electrum?.message(m,net);return;}
         if(m.t==='opshield-shatter'&&m.from&&typeof m.id==='string'){
             const shield=this.spells?.shields.find(s=>!s.gods&&s.by===m.from&&s.castId===m.id);
@@ -321,9 +323,10 @@ export class OpushkaNet {
         }
         if (net.isClient && m.from === 'H' && m.t === 'opimpact' && m.who === net.localId && Array.isArray(m.dir) && m.dir.every(Number.isFinite)) {
             const direction=new this.api.THREE.Vector3(...m.dir);
-            if(m.spell==='Kidarius'&&m.shield){
+            if(['Kidarius','Pilbidrio'].includes(m.spell)&&m.shield){
                 const shield=this.spells?.shields.find(s=>!s.dead&&s.by===net.localId&&(m.shield===true?s.gods:!s.gods&&s.castId===m.shield));
-                this.spells?.kidariusHit(direction,m.by,shield);
+                if(m.spell==='Kidarius')this.spells?.kidariusHit(direction,m.by,shield);
+                else this.spells?.pilbidrio?.shieldHit(shield,direction,m.by);
             }else this.spells?.hurtMe(m.spell,direction,m.by);
             return;
         }

@@ -330,6 +330,29 @@ export class OpushkaInventory extends Inventory {
         this.wandItem=rig.wandItem=null;
     }
 
+    takeDeathGear() {
+        const items=new Set([this.wandItem,this.release('L'),this.release('R'),...this.slots,...this.back,...Object.values(this.equipped)]);
+        items.delete(null);
+        items.delete(undefined);
+        this._destroyWand();
+        this.slots.fill(null);
+        this.back.fill(null);
+        for(const model of this.backModels){
+            model?.removeFromParent();
+            if(model)disposeModel(model);
+        }
+        this.backModels.length=0;
+        for(const slot of Object.keys(this.equipped))this.api.fit(slot,null);
+        this.equipped={};
+        this.heldFrom=null;
+        this._render();
+        return [...items];
+    }
+
+    newDeathWand() {
+        if(!this.wandItem)this.takeInHand(starterWand(),this.main);
+    }
+
     liquidateHeld(max=false) {
         const activeWand=this.wandInHand();
         const hand=activeWand||this.held[this.main]?this.main:this.off;
