@@ -202,6 +202,7 @@ export const SPELLS = {
     CreateHouse: {ru:'Create a House',kind:'context'},
     ImproveHouse: {ru:'Improve a House',kind:'context'},
     ProtectionHouse: {ru:'Protection House',kind:'context'},
+    WardGrow: {ru:'Protection House Maxima',kind:'context'},
     ShardDuel: {ru:'Осколок льда',kind:'bolt',color:0xa9dcff,core:0xffffff,speed:26,size:.055,hp:DAMAGE.ShardDuel,push:3,toss:1,duelReach:true},
     GroundShield: {ru:'Shield',kind:'earthVortex'},
     Attack: {ru:'Атак',kind:'context'},
@@ -445,7 +446,7 @@ export class OpushkaSpells {
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
-        this.cast(spoken,spoken==='Waterball'&&/max|макс/i.test(command));
+        this.cast(spoken,(spoken==='Waterball'||spoken==='ProtectionHouse')&&/max|макс/i.test(command));
     }
 
     /** Where the wand's tip is and where it points. */
@@ -643,9 +644,10 @@ export class OpushkaSpells {
         }
         if(name==='ProtectionHouse'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала прочитайте книгу защиты');
-            else if(this.wards.cast(name)){this.noteInvisibleAction(this._myId());this._succeeded(name);}
+            else if(this.wards.cast(name,true,boost)){this.noteInvisibleAction(this._myId());this._succeeded(name);}
             return;
         }
+        if(name==='WardGrow'){this.wards.maxima();return;}
         if(name==='Maxima'){this.castMaxima();return;}
         if(S?.kind==='quake'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
@@ -2335,6 +2337,7 @@ export class OpushkaSpells {
     castMaxima() {
         const by=this._myId();
         const duel=[...this.clashes].find(([,c])=>c.a.by===by||c.b.by===by);
+        if(!duel&&this.wards?.setting){this.cast('WardGrow');return;}
         const shield=this.shields.find(s=>s.by===by&&!s.sphere&&!s.dead&&s.t<4);
         if(!duel&&shield&&this.api.knows?.('ProtectionMaxima')!==false){this.cast('ProtectionMaxima');return;}
         if(this.waterball?.state){this.castWaterball('Maxima',false);return;}
