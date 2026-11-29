@@ -82,9 +82,10 @@ export class OpushkaNet {
             this.spells?.alive?.sync(id,net);
             this.spells?.snowman?.sync(id,net);
             this.spells?.groundVortex?.sync(id,net);
+            this.spells?.waterVortex?.sync(id,net);
             this.spells?.massLevitation?.sync(id,net);
         });
-        net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this.spells?.imperius?.disconnect(); this.spells?.massLevitation?.disconnect(); this.spells?.groundVortex?.disconnect(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
+        net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this.spells?.imperius?.disconnect(); this.spells?.massLevitation?.disconnect(); this.spells?.groundVortex?.disconnect(); this.spells?.waterVortex?.disconnect(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
         addEventListener('beforeunload', () => { try { net.sayGoodbye(); net.leave(); } catch (e) { /* ignore */ } });
         try {
@@ -337,6 +338,7 @@ export class OpushkaNet {
         if(m.t==='oprescue'){this.spells?.wounds?.message(m,net);return;}
         if(m.t==='opvisiblegodi'){this.spells?.visibleGodi?.receive(m,net);return;}
         if(m.t==='opmasslift'){this.spells?.massLevitation?.receive(m,net);return;}
+        if(m.t==='opwatervortex'){this.spells?.waterVortex?.message(m,net);return;}
         if(m.t==='opgroundvortex'){this.spells?.groundVortex?.message(m,net);return;}
         if(m.t==='opsnowman'){this.spells?.snowman?.message(m,net);return;}
         if(m.t==='opalive'){this.spells?.alive?.message(m,net);return;}
