@@ -2846,13 +2846,21 @@ function makeTown(site,starter){
     wallTrace:(a,b)=>spells.breakthrough?.trace(a,b,0),
     spawn:starter?spawnPoint.clone().setY(groundH(spawnPoint.x,spawnPoint.z,originalHeights)):new V3(site.x,groundH(site.x,site.z+14),site.z+14),avatar:buildAvatar,
     dust:(...args)=>spells.masonryDust(...args),talk:()=>village,animate:animateAvatar,camera:()=>camera,notify:gameNotify,sound:(cue,pos)=>spells.sound(cue==='door'?'creak':cue,pos,.55),audio:()=>audio.ctx,body:(id)=>spells._bodyOf(id),darkness:id=>spells.nihilis.darkness(id),cast:(person,target,name)=>spells.castResident(person,target,name),
-    strike:(knight,target,dir,hp,push)=>{
+    strike:(knight,target,dir,hp,push,puncture)=>{
       if(target===spells._myId()||target==='me'){
         const shield=spells.shields.some(s=>s.by===spells._myId()&&(s.sphere||knight.pos.clone().sub(s.pos).dot(s.dir)>0));
-        if(!shield)spells.hurtMe('SwordStrike',dir,knight.id,{hp,push,up:push*.27});
+        if(!shield){
+          const previous=spells.me.hp;
+          spells.hurtMe('SwordStrike',dir,knight.id,{hp,push,up:push*.27});
+          if(puncture&&spells.me.hp<previous)spells.wounds.wound(spells.me,puncture,knight.id);
+        }
       }else{
         const foe=village?.people.find(p=>p.id===target);
-        if(foe)village.hit(foe,hp,dir,knight.id,{push,up:push*.27});
+        if(foe){
+          const previous=foe.hp;
+          village.hit(foe,hp,dir,knight.id,{push,up:push*.27});
+          if(puncture&&foe.hp<previous)spells.wounds.wound(foe,puncture,knight.id);
+        }
       }
       spells.sound('hit',knight.pos,.56,0xcdd6db);
     },

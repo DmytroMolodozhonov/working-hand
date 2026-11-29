@@ -108,7 +108,8 @@ export function swingSword(person, enemy, collision, impact) {
         if(contact.dist<.37&&!collision(root,low.clone().lerp(high,contact.k),.02)){
             sword.hit=true;
             const force=attack.force*Math.max(.81,Math.min(1.2,person.mass/78));
-            impact(person,person.caster,enemy.clone().sub(person.pos).setY(0).normalize(),spec.damage+force*.45,force);
+            impact(person,person.caster,enemy.clone().sub(person.pos).setY(0).normalize(),spec.damage+force*.45,force,
+                attack===moves.thrust?low.clone().lerp(high,contact.k):null);
         }
     }
     sword.tip=tip;

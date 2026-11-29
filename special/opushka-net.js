@@ -183,7 +183,7 @@ export class OpushkaNet {
         const dark=this.spells?.dark;
         return { t: 'p', appearance, s: [r2(P.pos.x), r2(P.pos.y), r2(P.pos.z), r3(P.faceYaw), r3(P.yaw), r3(P.pitch), r2(P.vel.x), r2(P.vel.z), r2(P.vy), fl, r2(P.landT || 0), this.spells?.stateBits() || 0], a: [arm('L'), arm('R')], c: curl, limp:limpPose(rig,P.pos), lf:this.spells?.followPose(), wb:this.spells?.waterball?.pose(), ft:P.magicTilt ? r2(P.magicTilt) : undefined,
             dark:dark?.level?[dark.level,dark.skin]:undefined,
-            inspiriusLoot:this.spells?.maxMana>=INSP.SCROLL_MANA||undefined };
+            inspiriusLoot:this.spells?.maxMana>=INSP.SCROLL_MANA||undefined,wound:this.spells?.wounds?.pose() };
     }
 
     _pigs() {
@@ -323,6 +323,7 @@ export class OpushkaNet {
         if (net.isClient && m.from === 'H' && m.t === 'opclash') { this.spells?.netClash(m); return; }
         if(m.t==='opnihilis'){this.spells?.nihilis?.message(m,net);return;}
         if(m.t==='opinspirius'){this.spells?.inspirius?.receive(m,net);return;}
+        if(m.t==='oprescue'){this.spells?.wounds?.message(m,net);return;}
         if(m.t==='oppower'){this.spells?.powerReturn?.message(m,net);return;}
         if(m.t==='opdie'){this.spells?.die?.message(m,net);return;}
         if(m.t==='oppilbidrio'){this.spells?.pilbidrio?.message(m,net);return;}
@@ -369,6 +370,11 @@ export class OpushkaNet {
         T.x = s[0]; T.y = s[1]; T.z = s[2]; T.fy = s[3]; T.yaw = s[4]; T.pitch = s[5]; T.vx = s[6]; T.vz = s[7]; T.vy = s[8];
         R.st = s[11] | 0; R.dead = !!(R.st & 8);
         R.inspiriusLoot=m.inspiriusLoot===true&&!R.dead;
+        const wound=m.wound;
+        if(!R.dead&&Array.isArray(wound)&&wound.length===4&&wound.every(Number.isFinite)&&wound[3]>0&&wound[3]<=3&&Math.hypot(...wound.slice(0,3))<=2.5){
+            R.wound??={offset:new this.api.THREE.Vector3(),drip:0};
+            R.wound.offset.fromArray(wound);
+        }else R.wound=null;
         const dark=Array.isArray(m.dark)&&m.dark.length===2&&m.dark.every(Number.isFinite)&&!R.dead?m.dark:null;
         if(dark){
             R.dark??={level:0,skin:0};

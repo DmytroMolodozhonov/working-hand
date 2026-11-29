@@ -1512,6 +1512,7 @@ export class OpushkaVillage {
             person.alert = Math.max(0, person.alert - dt);
             person.castDelay = Math.max(0, person.castDelay - dt);
             person.raise = Math.max(0, person.raise - dt);
+            person.rescueWindup=Math.max(0,(person.rescueWindup||0)-dt);
             person.wallPose=Math.max(0,(person.wallPose||0)-dt);
             rig.arms.dirs.R.ok = person.raise > 0;
             if(person.mage){
@@ -1552,13 +1553,18 @@ export class OpushkaVillage {
             const listening = !afraid&&!enemy && (person.talking > 0 || speaker === person.id)
                 && pos.distanceToSquared(player.pos) < ATT.TALK ** 2;
             const fetching=!afraid&&this.fetchWand(person,dt);
-            const walk=fetching||(afraid||enemy||person.follow||listening?new V3():this.routeWalk(person,dt));
+            const helping=!afraid&&!enemy&&!fetching&&!person.rescueTarget?.dead?person.rescueTarget:null;
+            const walk=fetching||(afraid||enemy||person.follow||listening||helping?new V3():this.routeWalk(person,dt));
             if(afraid)walk.copy(pos).sub(afraid.origin).setY(0).normalize();
             else if (!fetching&&enemy) {
                 walk.copy(enemy).sub(pos).setY(0).normalize();
                 if(person.sword)swordFootwork(person,distance,walk);
                 else if (profile.role === 'resident' || person.stall || distance < 3) walk.negate();
                 else if (person.mage && distance < 10) walk.multiplyScalar(0.04);
+            } else if(helping){
+                walk.copy(helping.pos).sub(pos).setY(0);
+                if(walk.lengthSq()<1.05**2)walk.set(0,0,0);
+                else walk.normalize();
             } else if(!fetching) {
                 if(person.follow&&!listening){
                     walk.copy(player.pos).sub(pos).setY(0);
@@ -1568,7 +1574,7 @@ export class OpushkaVillage {
             }
             const stamina=Math.max(.75,Math.min(1.19,Math.sqrt(75/person.mass)));
             if(person.accT>0)walk.applyAxisAngle(vertical,Math.sin(person.accT*3.8)*1.04*accentricK(STRONG.Accentric.time-person.accT));
-            const speed = (afraid||enemy||fetching ? 3.25 : 1.04)*stamina*slowFactor(person);
+            const speed = (afraid||enemy||fetching||helping ? 3.25 : 1.04)*stamina*slowFactor(person);
             const goal = vel.clone().lerp(walk.multiplyScalar(speed), 1 - Math.exp(-dt * 4*stamina));
             if (person.hurt <= 0) vel.copy(goal);
             else vel.multiplyScalar(Math.exp(-dt * 2.6));
@@ -1604,13 +1610,13 @@ export class OpushkaVillage {
                 if (pos.y - footing > 0.34) person.grounded = false;
                 else pos.y = footing;
             }
-            const face = fetching ? vel : listening ? player.pos.clone().sub(pos) : enemy && profile.role !== 'resident' ? enemy.clone().sub(pos) : vel;
+            const face = fetching ? vel : helping ? helping.pos.clone().sub(pos) : listening ? player.pos.clone().sub(pos) : enemy && profile.role !== 'resident' ? enemy.clone().sub(pos) : vel;
             if (Math.hypot(face.x, face.z) > 0.2) {
                 const yaw = Math.atan2(face.x, face.z);
                 person.faceYaw += Math.atan2(Math.sin(yaw - person.faceYaw), Math.cos(yaw - person.faceYaw)) * (1 - Math.exp(-dt * 5));
                 person.yaw = person.faceYaw + Math.PI;
             }
-            const casting = visible && person.mage && distance > 2.5 && distance < 16 && person.castDelay <= 0 && person.mana >= 8;
+            const casting = visible && person.mage && person.rescueWindup<=0 && distance > 2.5 && distance < 16 && person.castDelay <= 0 && person.mana >= 8;
             if (casting) {
                 const aim = enemy.clone().add(new V3(0, 1.08, 0)).sub(pos).add(new V3(0, -1.3, 0))
                     .normalize().applyAxisAngle(new V3(0, 1, 0), -person.faceYaw);
@@ -1620,6 +1626,24 @@ export class OpushkaVillage {
                 arm.f.copy(aim);
                 person.raise = 0.5;
             }
+            if(person.rescueWindup>0){
+                const arm=rig.arms.dirs.R;
+                arm.ok=true;
+                arm.u.set(-.24,.55,.35).normalize();
+                arm.f.set(-.12,.91,.38).normalize();
+            }else if(helping&&!person.mage&&person.pos.distanceToSquared(helping.pos)<1.45**2){
+                const arm=rig.arms.dirs.R;
+                arm.ok=true;
+                arm.u.set(.19,-.17,.72).normalize();
+                arm.f.set(.02,-.09,.91).normalize();
+            }
+            if(person.holdWound&&!person.wallPose&&!person.sword){
+                const arm=rig.arms.dirs.L;
+                arm.ok=true;
+                const height=person.holdWound.y-1.32;
+                arm.u.set(-.27,height-.38,.48).normalize();
+                arm.f.set(-.48,height+.15,.2).normalize();
+            }else if(!person.mage&&!person.sword)rig.arms.dirs.L.ok=false;
             prepareSword(person,visible?enemy:null,distance,dt);
             this.api.animate(rig, dt, vel.length(), person);
             if(person.sword&&visible)swingSword(person,enemy,(...segment)=>this.trace(...segment),(...hit)=>{

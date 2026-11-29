@@ -16,6 +16,7 @@ import { OpushkaPilbidrio } from '../../special/opushka-pilbidrio.js';
 import { OpushkaReperio } from '../../special/opushka-reperio.js';
 import { OpushkaNihilis } from '../../special/opushka-nihilis.js';
 import { OpushkaInspirius } from '../../special/opushka-inspirius.js';
+import { OpushkaWounds } from '../../special/opushka-wounds.js';
 
 const landscape = {
     groundH: () => -5,
@@ -493,4 +494,25 @@ test('a joining Opushka guest applies the Inspirius blast once even without the 
     spell.receive({ ...message, from: 'H' }, net);
     spell.receive({ ...message, from: 'H' }, net);
     assert.deepEqual(blasts, [[[10, 5, 7], 'guest-a']]);
+});
+
+test('an Opushka resident who reaches a wounded neighbour slows the bleeding', () => {
+    const victim = { hp: 20, pos: new Vector3(), rig: {}, profile: { role: 'resident' } };
+    const helper = { pos: new Vector3(1.1, 0, 0), rig: {}, profile: { role: 'resident' } };
+    const calls = [];
+    const town = {
+        people: [victim, helper], say: who => calls.push(who),
+        hit: (who, hp) => { who.hp -= hp; },
+    };
+    const wounds = new OpushkaWounds({
+        me: {}, api: { village: () => town, remotes: () => new Map() },
+        _worldHit: () => null, smoke: { spawn: () => {} },
+    });
+    wounds.wound(victim, new Vector3(0, 1, 0), 'knight');
+    for (let i = 0; i < 81; i++) wounds.update(.025);
+    assert.equal(victim.hp, 19);
+    assert.equal(helper.rescueTarget, victim);
+    assert.deepEqual(calls, [helper]);
+    assert.ok(wounds.stop(victim));
+    assert.equal(helper.rescueTarget, null);
 });
