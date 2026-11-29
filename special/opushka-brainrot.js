@@ -107,7 +107,7 @@ export class OpushkaBrainrot {
 
     bind(i, by, publish = true, group = false) {
         const pig = this.api.pigs[i];
-        if (!pig || pig.dead || this.followers.get(i)?.by === by) return false;
+        if (!pig || pig.dead || pig.imperius || this.followers.get(i)?.by === by) return false;
         if (!group) this.free(by, publish);
         this.unbind(i, false);
         const ring = new Mesh(this.ringGeo, this.ringMat);

@@ -86,6 +86,13 @@ export class OpushkaNihilis extends Nihilis {
         const me=api.player().pos.clone().add(new Vector3(0,.92,0));
         const local=spells._myId();
         if(by!==local&&spells.dark.level>0&&contains(me,.34)&&!this.covered(o,me,by,local,spells.dark.level))this.hurtPlayer(by);
+        const mind=spells.imperius;
+        for(const [owner,link] of mind?.links||[]){
+            if(owner===by||net?.isClient&&owner!==local)continue;
+            const entity=mind.entity(link);
+            const point=entity?.pos.clone().add(new Vector3(0,link.i==null?.9:.45,0));
+            if(point&&contains(point,.35)&&!this.covered(o,point,by,entity.id,0))mind.release(owner);
+        }
         if(net?.isClient)return;
         for(const npc of api.village?.()?.people||[]){
             if(npc.dead||npc.id===by)continue;

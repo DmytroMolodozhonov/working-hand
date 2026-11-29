@@ -1504,7 +1504,7 @@ export class OpushkaVillage {
         for (const person of this.people) {
             const { pos, vel, profile, rig } = person;
             tickSlow(person,dt);
-            const nearby = pos.distanceToSquared(player.pos) < 100 ** 2;
+            const nearby = person.imperius || pos.distanceToSquared(player.pos) < 100 ** 2;
             rig.holder.visible = nearby&&!person.burst;
             if(person.burst)continue;
             if (!nearby) { if (rig.cape) rig.cape.mesh.visible = false; continue; }
@@ -1636,6 +1636,17 @@ export class OpushkaVillage {
                 arm.ok=true;
                 arm.u.set(.19,-.17,.72).normalize();
                 arm.f.set(.02,-.09,.91).normalize();
+            }
+            if(person.imperius){
+                if(person.spokenLine){
+                    this.api.talk?.()?.speech.cancelKey(person.id);
+                    person.spokenLine=null;
+                }
+                rig.arms.dirs.L.ok=rig.arms.dirs.R.ok=false;
+                this.api.possessed?.(person,dt);
+                this.api.animate(rig,dt,vel.length(),person);
+                this.api.possessionStrike?.(person);
+                continue;
             }
             if(person.holdWound&&!person.wallPose&&!person.sword){
                 const arm=rig.arms.dirs.L;

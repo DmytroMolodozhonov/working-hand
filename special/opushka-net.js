@@ -78,8 +78,9 @@ export class OpushkaNet {
             this.spells?.inspirius?.sync(id,net);
             this.spells?.visibleGodi?.sync(id,net);
             this.spells?.brainrot?.sync(id,net);
+            this.spells?.imperius?.sync(id,net);
         });
-        net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
+        net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this.spells?.imperius?.disconnect(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
         addEventListener('beforeunload', () => { try { net.sayGoodbye(); net.leave(); } catch (e) { /* ignore */ } });
         try {
@@ -171,7 +172,7 @@ export class OpushkaNet {
         const P = this.api.player(), rig = this.api.rig(), Z = rig?.arms || this.api.arms; // (a raised arm to cast without the camera too)
         const arm = (K) => {
             const D = Z.dirs[K];
-            if (!D.ok) return 0;
+            if (!D.ok || this.spells?.imperius?.mine) return 0;
             const v = (x) => [r3(x.x), r3(x.y), r3(x.z)];
             // (the wand hand: its steadied aim and palm instead of the raw hand — the friend's wand points where it points here)
             const wa = K === rig?.activeHand && D.aim;
@@ -327,6 +328,7 @@ export class OpushkaNet {
         if(m.t==='opinspirius'){this.spells?.inspirius?.receive(m,net);return;}
         if(m.t==='oprescue'){this.spells?.wounds?.message(m,net);return;}
         if(m.t==='opvisiblegodi'){this.spells?.visibleGodi?.receive(m,net);return;}
+        if(m.t==='opimperius'){this.spells?.imperius?.receive(m,net);return;}
         if(m.t==='opbrainrot'){this.spells?.brainrot?.receive(m,net);return;}
         if(m.t==='opbrainrot-hit'&&net.isClient&&m.from==='H'&&m.who===net.localId&&Array.isArray(m.d)&&m.d.length===3&&m.d.every(Number.isFinite)){
             this.spells?.hurtMe('SwordStrike',new this.api.THREE.Vector3(...m.d),m.by,{hp:3,push:2,up:.6});
@@ -432,6 +434,7 @@ export class OpushkaNet {
     _drop(id) {
         const R = this.remotes.get(id);
         if (!R) return;
+        this.spells?.imperius?.release(id, undefined, this.net?.isHost);
         this.remotes.delete(id);
         this.spells?.invisibleClues.delete(id);
         this.spells?.visibleGodi?.game.steam.clear(id);
