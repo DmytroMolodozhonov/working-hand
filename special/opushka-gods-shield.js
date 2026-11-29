@@ -17,14 +17,24 @@ export class OpushkaGodsShield {
     }
 
     cast(name) {
-        const S=this.spells, api=this.api, by=S._myId(), cost=SPELL_COST[name];
+        const S=this.spells, api=this.api, by=S._myId(), cost=SPELL_COST[name], dome=this.catalog[name].sphere;
         if(this.mine?.name===name)return;
+        if(this.mine?.sphere&&!dome){api.hud('На вас уже божественный купол');return;}
         if(S.helios?.on||S.sunRay?.busy||S.whirl?.mine||S.levitating||S.drawdown?.mine||S.invisible){
             api.hud('Сначала завершите действующее заклинание командой «Стоп»');
             return;
         }
         const current=S.shields.find(sh=>sh.by===by&&!sh.dead);
         const pose=api.armsLive();
+        if(dome&&pose){
+            const left=S.waterGrip('L')?.relative,right=S.waterGrip('R')?.relative;
+            const shoulder=api.player().crouch?1.02:1.30;
+            const arm=h=>Math.abs(h.y-shoulder)<.26&&Math.abs(h.z)<.35;
+            if(!left||!right||left.x*right.x>=0||Math.abs(left.x-right.x)<1.15||!arm(left)||!arm(right)){
+                api.hud('Разведите руки в стороны, как буква Т');
+                return;
+            }
+        }
         const primary=api.wandHand?.()||'R',free=primary==='R'?'L':'R';
         const primaryGrip=pose&&S.waterGrip(primary),freeGrip=pose&&S.waterGrip(free);
         const side=freeGrip&&(!primaryGrip||freeGrip.relative?.y>(primaryGrip.relative?.y??0)+.15)?free:primary;
@@ -36,7 +46,8 @@ export class OpushkaGodsShield {
         if(!S.noHarm)S.mana=Math.min(S.maxMana,S.mana-cost+credit);
         S._shield(name,o,d,by,{side});
         S._succeeded(name);
-        api.hud('Божественный щит · 3 маны в секунду · «Стоп», чтобы снять');
+        api.hud(dome?'Божественный купол · 5 маны в секунду · «Стоп», чтобы снять':
+            'Божественный щит · 3 маны в секунду · «Стоп», чтобы снять');
         api.net()?.send({t:'opgodshield',mode:'begin',by,name,p:o.toArray(),d:d.toArray(),side});
     }
 

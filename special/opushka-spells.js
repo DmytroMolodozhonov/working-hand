@@ -176,6 +176,7 @@ export const SPELLS = {
     Cardilon: { ru:'Кардилон', kind:'utility' },
     SwordStrike: { ru:'Удар мечом', kind:'hit' },
     ProtectionGods: {ru:'Protection Gods',kind:'shield',gods:true,sphere:false},
+    ProtectionGodsMaxima: {ru:'Protection Gods Maxima',kind:'shield',gods:true,sphere:true},
     Protection: { ru: 'Протекшн', kind: 'shield', hold: 3, sphere: false },
     ProtectionMaxima: { ru: 'Протекшн Максима', kind: 'shield', hold: 6, sphere: true },
 };
