@@ -175,6 +175,47 @@ export class OpushkaCaves {
         return [...touched];
     }
 
+    carveRock(x,y,z) {
+        const tile=this.tile(x,z),column=key(x,z);
+        if(!tile||!Number.isSafeInteger(x)||!Number.isSafeInteger(y)||!Number.isSafeInteger(z)||
+            y<tile.low+.5||y>tile.high-.5||y>this.height(x,z)-1.3)return [];
+        const mined=tile.mined??=new Map();
+        if(!mined.has(column))mined.set(column,new Set());
+        if(mined.get(column).has(y))return [];
+        mined.get(column).add(y);
+        const affected=new Set([tile]);
+        for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
+            const neighbor=this.tile(x+dx,z+dz);
+            if(neighbor)affected.add(neighbor);
+        }
+        for(const part of affected)part.minedNearby=true;
+        return [...affected];
+    }
+
+    minedSnapshot() {
+        const saved=[];
+        for(const tile of this.tiles.values())for(const [column,layers] of tile.mined||[]){
+            const [x,z]=column.split(',').map(Number);
+            for(const y of layers)saved.push([x,y,z]);
+        }
+        return saved;
+    }
+
+    carvedDensity(rock,x,y,z,tile) {
+        const rx=Math.round(x),ry=Math.round(y),rz=Math.round(z);
+        for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
+            const bx=rx+dx,bz=rz+dz;
+            const near=bx>=tile.x&&bx<tile.x+TILE&&bz>=tile.z&&bz<tile.z+TILE?tile:this.tile(bx,bz);
+            const layers=near?.mined?.get(key(bx,bz));
+            if(!layers)continue;
+            for(let dy=-1;dy<=1;dy++){
+                const by=ry+dy;
+                if(layers.has(by))rock=Math.min(rock,Math.hypot(x-bx,y-by,z-bz)-.88);
+            }
+        }
+        return rock;
+    }
+
     /** Positive is rock. Its zero surface is used for both the mesh and movement. */
     density(x, y, z, tile = this.tile(x, z), h = this.height(x, z)) {
         const ground = h - y;
@@ -210,10 +251,12 @@ export class OpushkaCaves {
             }
         }
         const rubble=this.rubbleColumn(x,z,tile);
-        if(!rubble)return rock;
-        const raised=Math.min(y-rubble[2]+.45,rubble[3]-y);
-        const opened=Math.min(y-rubble[4],rubble[5]-y);
-        return Math.min(Math.max(rock,raised),-opened);
+        if(rubble){
+            const raised=Math.min(y-rubble[2]+.45,rubble[3]-y);
+            const opened=Math.min(y-rubble[4],rubble[5]-y);
+            rock=Math.min(Math.max(rock,raised),-opened);
+        }
+        return tile.minedNearby ? this.carvedDensity(rock,x,y,z,tile) : rock;
     }
 
     /** Floor below a point in air; separate from the outdoor height used by plants and animals. */

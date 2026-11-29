@@ -61,6 +61,7 @@ import { OpushkaSectura } from './opushka-sectura.js';
 import { OpushkaAlive } from './opushka-alive.js';
 import { OpushkaLevitationMaxima } from './opushka-levitation-maxima.js';
 import { OpushkaAirVortex } from './opushka-air-vortex.js';
+import { OpushkaGroundVortex } from './opushka-ground-vortex.js';
 import { OpushkaSnowman } from './opushka-snowman.js';
 import { SoundManager } from '../src/audio/SoundManager.js';
 import { nihilDuelPower } from '../src/game/NihilisRules.js';
@@ -176,6 +177,8 @@ export const SPELLS = {
     LevitationMaxima: {ru:'Вингардиум Левиоса Максима',kind:'massLift'},
     AirVortex: {ru:'Air Vortex',kind:'hover'},
     Snowman: {ru:'Snowman',kind:'snowman'},
+    GroundVortex: {ru:'Ground Vortex',kind:'earthVortex'},
+    GroundShield: {ru:'Shield',kind:'earthVortex'},
     Attack: {ru:'Атак',kind:'context'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
@@ -299,6 +302,7 @@ export class OpushkaSpells {
         this.massLevitation=new OpushkaLevitationMaxima(this);
         this.airVortex=new OpushkaAirVortex(this);
         this.snowman=new OpushkaSnowman(this);
+        this.groundVortex=new OpushkaGroundVortex(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -402,7 +406,7 @@ export class OpushkaSpells {
         if(spoken==='GroundShield'&&final&&!this.imperius?.busy&&this.massLevitation?.shield())return;
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -513,11 +517,21 @@ export class OpushkaSpells {
             else this.godsShield.cast(name);
             return;
         }
-        if(name==='GroundShield'&&this.massLevitation?.shield())return;
+        if(name==='GroundShield'&&(this.groundVortex?.command('shield')||this.massLevitation?.shield()))return;
+        if(this.groundVortex?.mine&&!mayCast('GroundVortex',name,{element:this.api.element?.()})){
+            this.api.hud('Сначала отпустите вихрь земли командой «Стоп»');
+            return;
+        }
+        if(S?.kind==='earthVortex'){
+            if(name==='GroundShield')this.api.hud('Сначала поднимите глыбы заклинанием Ground Vortex');
+            else if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
+            else this.groundVortex.cast();
+            return;
+        }
         if(name==='Attack'){
             if(this.sunRay?.charged)this.sunRay.attack(true);
             else if(this.whirl?.mine)this.whirl.attack();
-            else if(this.massLevitation?.attack())return;
+            else if(this.groundVortex?.command('attack')||this.massLevitation?.attack())return;
             else{
                 const living=this.alive?.attack(), followers=this.brainrot?.attack();
                 if(!living&&!followers)this.api.hud('Подготовьте заклинание, затем скажите «Атак»');
@@ -1103,6 +1117,7 @@ export class OpushkaSpells {
             this.alive?.release();
             this.massLevitation?.release();
             this.airVortex?.stop();
+            this.groundVortex?.command('stop');
             this.godsShield?.stop();
             this.helios?.stop();
             this.sunRay?.cancel();
@@ -1473,7 +1488,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(name==='Kidarius'||name==='Die'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','stitching','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn','nihilis','inspirius','rescue','seeSteam','brainrot','imperius','sectura','alive','massLift','hover','snowman'].includes(SPELLS[name].kind))return false;
+        if(name==='Kidarius'||name==='Die'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','stitching','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn','nihilis','inspirius','rescue','seeSteam','brainrot','imperius','sectura','alive','massLift','hover','snowman','earthVortex'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1487,7 +1502,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','stitching','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn','nihilis','inspirius','rescue','seeSteam','brainrot','imperius','sectura','alive','massLift','hover','snowman'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','stitching','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn','nihilis','inspirius','rescue','seeSteam','brainrot','imperius','sectura','alive','massLift','hover','snowman','earthVortex'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         if((SPELLS[m.n].kind==='overgrown'||m.n==='Kidarius'||m.n==='Electrum'||m.n==='Pilbidrio'||m.n==='Die'||m.n==='NihilisDuel')&&this.api.net()?.isHost){
@@ -1866,6 +1881,12 @@ export class OpushkaSpells {
         return this.api.remotes().get(id)?.P.pos || this.alive?.actors.get(id)?.model.position || this.api.village?.()?.people.find((person)=>person.id===id&&!person.dead)?.pos || null;
     }
 
+    sphereSegment(a,b,position,radius) { return segSphere(a,b,position,radius); }
+
+    bodySegment(a,b,body,size) {
+        return body.h?segCapsule(a,b,body.base,body.r+size,body.h):segSphere(a,b,body.c,body.r+size);
+    }
+
     /** Does a charge on its way from a to b meet a shield (not its own caster's)? → the shield */
     _shieldHit(a, b, by, exactDisc=false, godsOnly=false, includes=null) {
         let nearest=null;
@@ -1910,6 +1931,7 @@ export class OpushkaSpells {
         this.massLevitation?.update(dt);
         this.airVortex?.remoteEffects(dt);
         this.snowman?.update(dt);
+        const hadGroundVortex=this.groundVortex?.update(dt);
         this.pilbidrio?.ageBodies(dt);
         this.drawdown?.update(dt);
         this.flasks?.update(dt);
@@ -1949,7 +1971,7 @@ export class OpushkaSpells {
         if(hadGods||this.shields.some(sh=>sh.gods))this.godsShield.update(dt);
         const heldLightning=!!this.electrum.mine;
         this.electrum.update(dt);
-        if(!heldLightning&&!this.die?.fighting()&&!hadGods&&!this.featherfall&&!this.waterWalk&&!this.followLight&&!this.drawdown?.mine&&!this.helios?.on&&!this.visibleGodi?.on&&!wasInvisible&&!hadServants&&!this.brainrot?.mine&&!hadImperius&&!this.imperius?.mine&&!hadAlive&&!this.alive?.mine&&!hadMassLift&&!this.massLevitation?.mine&&!this.airVortex?.active)this.mana=Math.min(this.maxMana,this.mana+dt);
+        if(!heldLightning&&!this.die?.fighting()&&!hadGods&&!this.featherfall&&!this.waterWalk&&!this.followLight&&!this.drawdown?.mine&&!this.helios?.on&&!this.visibleGodi?.on&&!wasInvisible&&!hadServants&&!this.brainrot?.mine&&!hadImperius&&!this.imperius?.mine&&!hadAlive&&!this.alive?.mine&&!hadMassLift&&!this.massLevitation?.mine&&!this.airVortex?.active&&!hadGroundVortex)this.mana=Math.min(this.maxMana,this.mana+dt);
         for (const sh of this.shields) {
             sh.t += dt; this._placeShield(sh); sh.mesh.material.uniforms.uTime.value = this.api.U.uTime.value;
             const fade = Math.min(1, sh.t * 6) * (1 - clamp((sh.t - sh.life + 0.6) / 0.6, 0, 1));
@@ -2073,7 +2095,11 @@ export class OpushkaSpells {
         if (b.age < 0.06 && !dissolves && !precise) return;
         // what it meets on the way a → b.p: a shield, a body, a tree or a rock, the ground
         const sh = this._shieldHit(a,b.p,b.by,precise,b.name==='Die',nihilis?shield=>!this.nihilis.passesDome(shield):null);
-        if (sh&&!dissolves&&!precise) { this._onShield(b, a.lerp(b.p, sh.t), sh.sh); return; }
+        const earthCover=this.groundVortex?.shieldHit(a,b.p,b.by,S.size);
+        if (sh&&!dissolves&&!precise&&(!earthCover||sh.t<earthCover.t)) {
+            this._onShield(b,a.lerp(b.p,sh.t),sh.sh);
+            return;
+        }
         let hit = null, ht = 2;
         const bodies=this._targets();
         if(this.alive?.actors.size)bodies.push(...this.alive.targets());
@@ -2099,6 +2125,15 @@ export class OpushkaSpells {
             if(object){this._liquidateObject(b,object);return;}
             if(sh&&sh.t<=Math.min(ht,world?.t??2)){this._onShield(b,a.lerp(b.p,sh.t),sh.sh);return;}
         }
+        if(earthCover&&earthCover.t<=Math.min(ht,world?.t??2,sh?.t??2)){
+            const point=a.clone().lerp(b.p,earthCover.t);
+            if(this.groundVortex.block(earthCover,b.name,point)){
+                if(S.kind==='orb'&&!S.incendiary){ b.earthCover=earthCover.run.by; this._explode(b,point); }
+                else { b.p.copy(point); this._fizzle(b); }
+                return;
+            }
+        }
+        if(sh&&!dissolves&&!precise){this._onShield(b,a.lerp(b.p,sh.t),sh.sh);return;}
         const endAt = Math.min(world?.t ?? 1, ht);
         if (S.kind === 'bolt' && this._tryClash(b, a, a.clone().lerp(b.p, endAt))) return;
         if (world && world.t < ht) { this._onWorld(b, world); return; }
@@ -2649,7 +2684,7 @@ export class OpushkaSpells {
         this.alive?.burst(p,R,b.name,(maxi?40:18)*soft);
         this.snowman?.burst(p,R,b.name,(maxi?40:18)*soft);
         this.cauldrons?.blast(p,R*soft);
-        const cover=new Set();
+        const cover=new Set(b.earthCover?[b.earthCover]:[]);
         if(this.breakthrough?.cells.size)for(const target of this._targets()){
             if(target.c.distanceToSquared(p)<(R+1.6)**2&&this.breakthrough.trace(p,target.c,0))
                 cover.add(target.id??target.pg??this._myId());

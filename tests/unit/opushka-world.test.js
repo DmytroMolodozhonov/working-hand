@@ -116,6 +116,29 @@ test('a ruin transfers dry cave rock from the ceiling to the floor and preserves
     }));
 });
 
+test('mined cave rock changes collision density and can be restored without touching adjacent rock', () => {
+    const make = () => new OpushkaCaves(() => 34, () => false, 160);
+    const a = make(), b = make();
+    let cell;
+    for (const tile of a.tiles.values()) {
+        for (let y = Math.ceil(tile.low + .6); y < Math.min(tile.high - .6, 30); y++) {
+            const x = tile.x + 4, z = tile.z + 4;
+            if (a.density(x,y,z) > .45 && a.density(x,y,z + 1) > .45) { cell = [x,y,z]; break; }
+        }
+        if (cell) break;
+    }
+    assert.ok(cell);
+    const [x,y,z] = cell;
+    const adjacent = a.density(x,y,z + 1);
+    assert.ok(a.carveRock(...cell).length);
+    assert.equal(a.carveRock(...cell).length, 0);
+    assert.ok(a.density(...cell) < 0);
+    assert.ok(a.density(x,y,z + 1) > 0 && adjacent > 0);
+    assert.deepEqual(a.minedSnapshot(), [cell]);
+    for (const saved of JSON.parse(JSON.stringify(a.minedSnapshot()))) b.carveRock(...saved);
+    assert.equal(b.density(...cell), a.density(...cell));
+});
+
 test('castle districts have varied houses and other settlements depend on the seed', () => {
     assert.equal(CASTLE_HOUSES.length, 36);
     assert.equal(new Set(CASTLE_HOUSES.map(house=>house.style)).size, 9);

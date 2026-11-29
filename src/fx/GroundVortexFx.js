@@ -19,6 +19,17 @@ const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _c = new THREE.Color();
 
+function uploadPrefix(attribute, count) {
+    if (attribute.addUpdateRange) {
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0, count);
+    } else {
+        attribute.updateRange.offset = 0;
+        attribute.updateRange.count = count;
+    }
+    attribute.needsUpdate = true;
+}
+
 /** The block material: the world's voxel shader with the pattern anchored to each block and its own side / top colour. */
 export function blockSwarmMaterial() {
     const mat = applyVoxelDetail(new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 8, specular: 0x111111, side: THREE.DoubleSide }));
@@ -36,9 +47,36 @@ export function blockSwarmMaterial() {
     return mat;
 }
 
+function continuousSwarmMaterial() {
+    const material = new THREE.MeshStandardMaterial({roughness:.94,vertexColors:true});
+    material.onBeforeCompile = shader => {
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nattribute vec3 aCell; attribute vec3 aSide; attribute vec3 aTopC; attribute float gTop; attribute float aSharp; varying vec3 vStone;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStone=position+aCell; float tip=smoothstep(.34,.50,-position.z)*aSharp; transformed.xy*=1.0-.82*tip; transformed.z-=.34*tip;')
+            .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.xyz=mix(aSide,aTopC,gTop);');
+        shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vStone;')
+            .replace('#include <color_fragment>', `#include <color_fragment>
+                float vein=sin(vStone.y*15.0+sin(vStone.x*5.0+vStone.z*7.0)*1.8);
+                float grain=sin(dot(vStone,vec3(93.7,83.2,121.9)))*sin(vStone.z*127.5-vStone.x*122.9);
+                diffuseColor.rgb*=.93+vein*.048+grain*.062;`);
+    };
+    material.customProgramCacheKey=()=> 'smooth-ground-vortex';
+    return material;
+}
+
 /** A unit cube for a kind of block: the terrain's pattern id, full daylight, the top face marked. */
-function blockGeometry(type, lush, blade = false) {
-    const g = new THREE.BoxGeometry(1, 1, 1);
+function blockGeometry(type, lush, smooth) {
+    const g = new THREE.BoxGeometry(1, 1, 1, ...Array(3).fill(smooth ? 3 : 1));
+    if (smooth) {
+        const points = g.attributes.position, point = new THREE.Vector3();
+        for (let i = 0; i < points.count; i++) {
+            point.fromBufferAttribute(points,i);
+            point.lerp(point.clone().normalize().multiplyScalar(.64),.21);
+            points.setXYZ(i,point.x,point.y,point.z);
+        }
+        g.computeVertexNormals();
+    }
     const n = g.attributes.position.count;
     const col = new Float32Array(n * 3).fill(1), pat = new Float32Array(n).fill(patternOf(type, lush)), sky = new Float32Array(n).fill(1), top = new Float32Array(n);
     const nor = g.attributes.normal;
@@ -59,9 +97,10 @@ export function swarmColor(type, k, isTop, out = _c) {
 }
 
 export class BlockSwarmFx {
-    constructor(scene) {
+    constructor(scene, smooth = false) {
         this.scene = scene;
-        this.mat = blockSwarmMaterial();
+        this.smooth = smooth;
+        this.mat = smooth ? continuousSwarmMaterial() : blockSwarmMaterial();
         this.kinds = new Map(); // block type → {mesh, cell, side, top, n}
         this.lush = false;
         this.touched = [];
@@ -71,7 +110,7 @@ export class BlockSwarmFx {
         const key=type+(blade?':blade':':block');
         let k = this.kinds.get(key);
         if (k) return k;
-        const geo = blockGeometry(type, this.lush, blade);
+        const geo = blockGeometry(type, this.lush, this.smooth);
         const cell = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3).setUsage(THREE.DynamicDrawUsage);
         const side = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3).setUsage(THREE.DynamicDrawUsage);
         const top = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -116,12 +155,9 @@ export class BlockSwarmFx {
             k.mesh.count = k.n;
             k.mesh.visible = k.n > 0;
             if (!k.n) continue;
-            k.mesh.instanceMatrix.updateRange.offset=0;k.mesh.instanceMatrix.updateRange.count=k.n*16;
-            k.cell.updateRange.offset=k.side.updateRange.offset=k.top.updateRange.offset=0;
-            k.cell.updateRange.count=k.side.updateRange.count=k.top.updateRange.count=k.n*3;
-            k.mesh.instanceMatrix.needsUpdate = true;
-            k.sharp.updateRange.offset=0;k.sharp.updateRange.count=k.n;k.sharp.needsUpdate=true;
-            k.cell.needsUpdate = true; k.side.needsUpdate = true; k.top.needsUpdate = true;
+            uploadPrefix(k.mesh.instanceMatrix, k.n * 16);
+            for (const attribute of [k.cell, k.side, k.top]) uploadPrefix(attribute, k.n * 3);
+            uploadPrefix(k.sharp, k.n);
         }
     }
 

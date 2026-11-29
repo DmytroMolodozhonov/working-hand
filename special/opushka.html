@@ -161,6 +161,7 @@ import { waterFloor } from '../src/game/WaterWalk.js';
 import { fallEntry, playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { STACK } from '../src/game/Inventory.js';
 import { inRuin, RUIN } from '../src/world/Ruin.js';
+import { GV, liftable, lifted } from '../src/game/GroundVortexRules.js';
 import { BLOCK, MIN_LAYER } from '../src/world/Terrain.js';
 import { scrollKey, teachKey } from '../src/game/SpellBook.js';
 import { caveSediment } from './opushka-flourish.js';
@@ -184,7 +185,7 @@ const wandHand=zns.set.config.leftHanded?'L':'R';
 const heroElement=normalizeElement(zns.set.config.hero?.element);
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -219,6 +220,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:max=>inventory?.liquidateHeld(max),wandOwned:()=>!!inventory?.wandItem,liquidateGround,
   pressTerrain,applySubsidence,quakeTerrain,circleTerrain,totalTerrain,inspiriusTerrain,pose:()=>zns.live()?zns.raw:null,inventory:()=>inventory,flaskSand,
   aliveTrees,treeLook,treeAwake,treeFall,treePlant,massStructure,liftStructure,
+  materialMined:receiveVortexMines,vortexCanTake,vortexTake,vortexSettle,vortexTree:(i,p)=>fellTree(i,p[0],p[2],.3),
   boneRest:bone=>rp(bone),stitchMaterial,seeMaterial,renderSee,qualityScale:()=>Q.scale,
   wallWorld:{
     floor:(x,z,y)=>caves?.floor(x,z,y+.35)??groundH(x,z),
@@ -2966,7 +2968,10 @@ function dentGround(x,z,r,d,y=Infinity, rim=true){
     const raised=rim?d*0.22*Math.exp(-(((q-1.05)/0.35)**2)):0;
     const index=j*HM_N+i,change=lower+raised;
     HGT[index]+=change;
-    if(change&&CREATIVE)terrainEdits.set(index,HGT[index]);
+    if(change){
+      if(CREATIVE)terrainEdits.set(index,HGT[index]);
+      if(drawdownNodes.has(index))drawdownNodes.set(index,HGT[index]);
+    }
   }
   refreshGroundPatch(i0,i1,j0,j1);
   for(const i of nearList){
@@ -3109,6 +3114,8 @@ function refreshCaveTile(tile){
 }
 
 function syncRubble(id){
+  const mined=caves.minedSnapshot();
+  for(let i=0;i<mined.length;i+=120)mpNet.net.sendTo(id,{t:'opgroundvortex',from:'H',mode:'mine',cells:mined.slice(i,i+120)});
   const entries=caves.rubbleSnapshot();
   for(let i=0;i<entries.length;i+=256)mpNet.net.sendTo(id,{t:'oprubble',from:'H',entries:entries.slice(i,i+256)});
 }
@@ -3377,6 +3384,107 @@ function opushkaGraves(){
   }
   return [];
 }
+function vortexTerrainNodes(hit,body) {
+  const point=hit.p,ry=groundH(point.x,point.z),underground=point.y<ry-1.25;
+  if(underground||waterAt(point.x,point.z))return [];
+  const centerX=Math.round((point.x+HM_HALF)/HM_STEP),centerZ=Math.round((point.z+HM_HALF)/HM_STEP);
+  const rows=[];
+  for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){
+    const i=centerX+dx,j=centerZ+dz,key=j*HM_N+i,x=i*HM_STEP-HM_HALF,z=j*HM_STEP-HM_HALF,y=HGT[key];
+    const near=Math.hypot(x-point.x,z-point.z);
+    if(i<=1||j<=1||i>=HM_N-2||j>=HM_N-2||Math.abs(x)>=618||Math.abs(z)>=618||
+       near>GV.DIG_R||y<=Math.max(0,ry-GV.DIG_DEPTH)||Math.hypot(x-body.x,z-body.z)<GV.NEAR_ME||waterAt(x,z))continue;
+    if(village?.collisionBoxes(x-.32,x+.32,z-.32,z+.32).some(b=>b.minY<y+1.2&&b.maxY>y-.1))continue;
+    const t=spells.api.wallWorld.material(x,y,z);
+    if(liftable(t))rows.push({key,t:lifted(t),p:new V3(x,y,z),near});
+  }
+  return rows.sort((a,b)=>a.near-b.near);
+}
+
+function vortexCanTake(hit,body) {
+  if(hit.kind==='wallrise')return liftable(hit.cell.material);
+  if(hit.kind==='house')return !hit.part.broken&&!hit.part.massHold&&hit.part.solid&&
+    hit.part.home.style!=='market';
+  if(hit.kind==='tree')return !hit.tree.fell&&!hit.tree.sap;
+  if(hit.kind==='ground'&&hit.p.y<groundH(hit.p.x,hit.p.z)-1.25)return hit.n.lengthSq()>.5;
+  return vortexTerrainNodes(hit,body).length>0;
+}
+
+function vortexTake(hit,body,count,by) {
+  const net=mpNet.on?mpNet.net:null;
+  if(hit.kind==='wallrise'){
+    const c=hit.cell;
+    if(!liftable(c.material)||!spells.breakthrough.remove(c))return [];
+    net?.send({t:'opwallrise',mode:'cells',from:'H',add:[],remove:[{x:c.x,y:c.y,z:c.z}]});
+    return [{t:lifted(c.material),p:hit.p.clone()}];
+  }
+  if(hit.kind==='tree'&&!hit.tree.fell&&!hit.tree.sap&&fellTree(hit.tree.i,body.x,body.z,.3)){
+    net?.send({t:'opgroundvortex',from:'H',mode:'tree',i:hit.tree.i,p:body.toArray()});
+    return [{t:BLOCK.WOOD,p:hit.p.clone()}];
+  }
+  if(hit.kind==='house'){
+    if(!vortexCanTake(hit,body)||!hit.town.liquidatePart(hit.part,hit.p,by,true))return [];
+    const wood=['wood','redWood','fadedWood','beam','joinery'].includes(hit.part.material);
+    return [{t:wood?BLOCK.WOOD:BLOCK.STONE,p:hit.p.clone()}];
+  }
+  if(hit.kind==='ground'&&hit.p.y<groundH(hit.p.x,hit.p.z)-1.25){
+    const p=hit.p.clone().addScaledVector(hit.n,-.58);
+    const cell=p.toArray().map(Math.round),type=stitchMaterial(...cell)??BLOCK.STONE;
+    if(!liftable(type)||!receiveVortexMines([cell]))return [];
+    net?.send({t:'opgroundvortex',from:'H',mode:'mine',cells:[cell]});
+    return [{t:lifted(type),p:hit.p.clone()}];
+  }
+  const nodes=vortexTerrainNodes(hit,body).slice(0,count);
+  if(!nodes.length)return [];
+  const edits=nodes.map(n=>[n.key,Math.fround(Math.max(.02,n.p.y-.25))]);
+  applySubsidence(edits,hit.p,GV.DIG_R,by);
+  net?.send({t:'opdrawdown-snapshot',from:'H',edits});
+  return nodes;
+}
+
+function receiveVortexMines(cells,remesh=true) {
+  if(!Array.isArray(cells)||cells.length>160)return false;
+  const touched=new Set();
+  for(const cell of cells){
+    if(!Array.isArray(cell)||cell.length!==3||!cell.every(Number.isSafeInteger))continue;
+    for(const tile of caves.carveRock(...cell))touched.add(tile);
+  }
+  if(remesh)for(const tile of touched)refreshCaveTile(tile);
+  return touched.size>0;
+}
+
+function vortexSettle(blocks) {
+  const net=mpNet.on?mpNet.net:null;
+  const added=[],edits=new Map(),targets=spells._targets();
+  for(const {t,p,broken} of blocks){
+    if(broken){spells.clods.burst(p,8,.65);continue;}
+    if(!liftable(t)||Math.abs(p.x)>=618||Math.abs(p.z)>=618||p.y<=0&&waterAt(p.x,p.z))continue;
+    const base=groundH(p.x,p.z),key=sandNode(p.x,p.z);
+    const looseSoil=t===BLOCK.DIRT||t===BLOCK.GRASS||t===BLOCK.SAND||t===BLOCK.SNOW;
+    if(looseSoil&&key>HM_N+1&&key<HGT.length-HM_N-1&&Math.abs(p.y-base)<.75&&
+       lifted(spells.api.wallWorld.material(p.x,base,p.z))===lifted(t)){
+      edits.set(key,Math.fround((edits.get(key)??HGT[key])+.25));
+      continue;
+    }
+    for(const [dx,dz] of [[0,0],[0,1],[1,0],[-1,0],[0,-1]]){
+      const x=Math.round(p.x)+dx,z=Math.round(p.z)+dz;
+      const floor=bodyWorld.floor(x,z,p.y+.55),y=Math.round(floor);
+      if(!Number.isFinite(y)||Math.abs(y-p.y)>2.4||y<=0&&waterAt(x,z))continue;
+      const c={x,y,z,material:t};
+      if(spells.breakthrough.occupied(c,targets)||!spells.breakthrough.add(c))continue;
+      added.push(c);
+      break;
+    }
+  }
+  const changes=[...edits];
+  for(let i=0;i<changes.length;i+=120){
+    const batch=changes.slice(i,i+120);
+    applySubsidence(batch,null,0,undefined,true);
+    net?.send({t:'opdrawdown-snapshot',from:'H',edits:batch});
+  }
+  for(let i=0;i<added.length;i+=120)net?.send({t:'opwallrise',mode:'cells',from:'H',add:added.slice(i,i+120),remove:[]});
+}
+
 function massStructure(hit){
   if(hit.kind==='wallrise'){
     const origin=hit.p.clone();
@@ -3789,9 +3897,11 @@ function sceneSnapshot(){
     sand:Array.from(harvestedSand,k=>[k,SAND[k]]),fell:FELL.subarray(0,TN).reduce((out,value,i)=>{if(value)out.push(i);return out;},[]),
     drawdown:{trees:[...drawdownTrees],rocks:[...drawdownRocks]},
     caveRubble:caves.rubbleSnapshot(),
+    caveMined:caves.minedSnapshot(),
     cave:{opened:[...caveLoot.opened.values()],taken:[...caveLoot.taken]},
     alive:spells.alive?.snapshot(),
     snowmen:spells.snowman?.snapshot(),
+    vortexGround:spells.groundVortex?.snapshot(),
     liftedTrees:spells.massLevitation?.snapshot(),
     flourish:spells.flourish?.snapshot(),
     flasks:spells.flasks?.snapshot(),
@@ -3887,6 +3997,8 @@ async function init(){
     if(CREATIVE)originalHeights=HGT.slice();
     restoreWorldSurface();
     caves.restoreRubble(savedState?.caveRubble);
+    const mined=savedState?.caveMined||[];
+    for(let i=0;i<mined.length;i+=120)receiveVortexMines(mined.slice(i,i+120),false);
     buildInteriorMask();
     minimap=new OpushkaMap($('#terrain-map'),{heights:HGT,forest:FOR,water:HYD,size:HM_N,half:HM_HALF,step:HM_STEP,caves,buildings:()=>village?.homes||[],chests:()=>caveLoot?.mapChests()||[],seekPath:()=>spells.reperio?.game.hud.seekPath});
     const half=new Uint16Array(HM_N*HM_N*4);for(let i=0;i<HM_N*HM_N;i++){half[i*4]=THREE.DataUtils.toHalfFloat(HGT[i]);half[i*4+1]=THREE.DataUtils.toHalfFloat(CAN[i]);half[i*4+2]=THREE.DataUtils.toHalfFloat(FOR[i]);half[i*4+3]=THREE.DataUtils.toHalfFloat(LUSH[i]);}
@@ -3932,7 +4044,7 @@ async function init(){
     }
     prog(0.95,'Компиляция шейдеров');await nextFrame();
     updateGrass(camera.position);updateTrees();updateShadow();
-    buildStumps();spells.init();spells.alive.addGraves(opushkaGraves());spells.alive.restore(savedState?.alive);spells.snowman.restore(savedState?.snowmen);spells.massLevitation.restore(savedState?.liftedTrees);spells.pilbidrio.restore(savedState?.bones);spells.flourish.restore(savedState?.flourish);spells.flasks.restore(savedState?.flasks);spells.cauldrons.restore(savedState?.cauldrons);spells.breakthrough.restore(savedState?.walls);renderer.compile(scene,camera);renderFrame();
+    buildStumps();spells.init();spells.alive.addGraves(opushkaGraves());spells.alive.restore(savedState?.alive);spells.snowman.restore(savedState?.snowmen);spells.massLevitation.restore(savedState?.liftedTrees);spells.pilbidrio.restore(savedState?.bones);spells.flourish.restore(savedState?.flourish);spells.flasks.restore(savedState?.flasks);spells.cauldrons.restore(savedState?.cauldrons);spells.breakthrough.restore(savedState?.walls);spells.groundVortex.restore(savedState?.vortexGround);renderer.compile(scene,camera);renderFrame();
     mpNet.start();
     prog(1,'Готово');$('#status').textContent='Лес готов. Нажми, чтобы войти.';$('#go').disabled=false;started=true;window.__ready=true;
     if(saveRecord){

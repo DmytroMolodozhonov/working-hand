@@ -299,12 +299,13 @@ export class OpushkaBreakthrough {
 
     remove(cell) {
         const {x,y,z}=cell,key=cellKey(x,y,z),entry=this.cells.get(key);
-        if(!entry)return;
+        if(!entry)return false;
         this.cells.delete(key);
         const bin=x+':'+z,items=this.bins.get(bin);
         items.delete(entry);
         if(!items.size)this.bins.delete(bin);
         this.dirty=true;
+        return true;
     }
 
     boxes(loX,hiX,loZ,hiZ) {
