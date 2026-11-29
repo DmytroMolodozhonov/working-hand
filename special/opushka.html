@@ -182,7 +182,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -215,6 +215,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:max=>inventory?.liquidateHeld(max),wandOwned:()=>!!inventory?.wandItem,liquidateGround,
   pressTerrain,applySubsidence,quakeTerrain,circleTerrain,totalTerrain,inspiriusTerrain,pose:()=>zns.live()?zns.raw:null,inventory:()=>inventory,flaskSand,
+  aliveTrees,treeLook,treeAwake,treeFall,
   boneRest:bone=>rp(bone),stitchMaterial,seeMaterial,renderSee,qualityScale:()=>Q.scale,
   wallWorld:{
     floor:(x,z,y)=>caves?.floor(x,z,y+.35)??groundH(x,z),
@@ -1793,6 +1794,7 @@ function collide(p){
   for(const i of nearList){if(FELL[i]&&!fallen.some(f=>f.i===i&&f.stump))continue;const dx=p.x-TX[i],dz=p.z-TZ[i];const tv=treeVar[TV[i]];const rr=tv.g.trunk*TS[i]*1.6+0.3;const d2=dx*dx+dz*dz;
     if(d2<rr*rr&&d2>1e-6){const d=Math.sqrt(d2);p.x=TX[i]+dx/d*rr;p.z=TZ[i]+dz/d*rr;}}
   collideFallen(p);
+  spells.alive?.collide(p);
   for(let i=0;i<RN;i++){const dx=p.x-RX[i],dz=p.z-RZ[i];const rr=RS[i]*0.9+0.25;if(Math.abs(dx)>rr||Math.abs(dz)>rr)continue;const d2=dx*dx+dz*dz;if(d2<rr*rr&&d2>1e-6){const d=Math.sqrt(d2);p.x=RX[i]+dx/d*rr;p.z=RZ[i]+dz/d*rr;}}
   p.x=clamp(p.x,-PLAY,PLAY);p.z=clamp(p.z,-PLAY,PLAY);
 }
@@ -2887,6 +2889,8 @@ function makeTown(site,starter){
           if(puncture&&spells.me.hp<previous)spells.wounds.wound(spells.me,puncture,knight.id);
         }
       }else{
+        const servant=spells.alive?.actors.get(target);
+        if(servant){spells.alive.hit(servant,'melee',hp);return;}
         const foe=village?.people.find(p=>p.id===target);
         if(foe){
           const previous=foe.hp;
@@ -3296,6 +3300,73 @@ function spellTrees(point){
   }
   return trees;
 }
+function aliveTrees(x,z,radius){
+  const selected=[];
+  for(const i of treesInCells(x,z,radius)){
+    const tree=spellTree(i);
+    if(tree&&!tree.fell&&Math.hypot(tree.x-x,tree.z-z)<=radius)selected.push(tree);
+  }
+  return selected;
+}
+function treeLook(i,yaw){
+  if(!Number.isInteger(i)||i<0||i>=TN)return null;
+  const style=treeVar[TV[i]],scale=TS[i];
+  const parts=(geometry,source)=>{
+    const mesh=new THREE.InstancedMesh(geometry,source.material,1);
+    mesh.customDepthMaterial=source.customDepthMaterial;
+    const turn=new THREE.Quaternion().setFromAxisAngle(YAX,TR[i]-yaw);
+    mesh.setMatrixAt(0,new THREE.Matrix4().compose(new V3(),turn,new V3(scale,scale,scale)));
+    mesh.instanceMatrix.needsUpdate=true;
+    mesh.castShadow=mesh.receiveShadow=true;
+    mesh.frustumCulled=false;
+    mesh.userData.aliveShared=true;
+    return [mesh];
+  };
+  return {trunk:parts(style.g.bark,style.bark),crown:parts(style.g.leaf,style.leaf),
+    height:style.g.H*scale,crownY:style.g.H*scale*.33,half:style.g.trunk*scale,mats:[]};
+}
+function invalidateTreeIndex(){
+  _trF=-1;
+  _wallTreeCount=-1;
+  lastLod.set(1e9,0,1e9);
+}
+function treeAwake(i){
+  FELL[i]=1;
+  invalidateTreeIndex();
+}
+function treePlant(i,p){
+  if(i<0||i>=TN||Math.abs(p.x)>PLAY||Math.abs(p.z)>PLAY)return;
+  TX[i]=p.x;
+  TY[i]=p.y+.5;
+  TZ[i]=p.z;
+  FELL[i]=0;
+  invalidateTreeIndex();
+}
+function treeFall(i,p,yaw){
+  treePlant(i,p);
+  if(!fellTree(i,p.x-Math.sin(yaw),p.z-Math.cos(yaw),.24))return;
+  const trunk=fallen[fallen.length-1];
+  trunk.stump=false;
+  trunk.th=Math.PI/2;
+  trunk.w=0;
+  setStump(trunk);
+  updateFallen(0);
+}
+function opushkaGraves(){
+  const origin=CREATIVE?[VILLAGE_ORIGIN[0]-13,VILLAGE_ORIGIN[1]+19]:[MEADOW[0]+17,MEADOW[1]-12];
+  const foundation=(x,z)=>groundH(x,z,originalHeights||HGT);
+  for(let distance=0;distance<=126;distance+=6){
+    for(let dz=-distance;dz<=distance;dz+=6)for(let dx=-distance;dx<=distance;dx+=6){
+      if(Math.max(Math.abs(dx),Math.abs(dz))!==distance)continue;
+      const x=Math.round((origin[0]+dx)/2)*2,z=Math.round((origin[1]+dz)/2)*2;
+      const row=Array.from({length:4},(_,i)=>['meadow-'+i,x+i*2,z,(i-1.5)*.045,foundation(x+i*2,z)]);
+      if(row.every(([,x,z,,y])=>y>.14&&
+          Math.abs(foundation(x,z+.8)-foundation(x,z-.8))<.65&&
+          ![...treesInCells(x,z,2)].some(i=>Math.hypot(TX[i]-x,TZ[i]-z)<.85)))return row;
+    }
+  }
+  return [];
+}
 function wallTreeAt(x,y,z){
   for(const i of treesInCells(x,z,3)){
     const type=treeVar[TV[i]],r=.5+type.g.trunk*TS[i];
@@ -3623,6 +3694,7 @@ function sceneSnapshot(){
     drawdown:{trees:[...drawdownTrees],rocks:[...drawdownRocks]},
     caveRubble:caves.rubbleSnapshot(),
     cave:{opened:[...caveLoot.opened.values()],taken:[...caveLoot.taken]},
+    alive:spells.alive?.snapshot(),
     flourish:spells.flourish?.snapshot(),
     flasks:spells.flasks?.snapshot(),
     cauldrons:spells.cauldrons?.snapshot(),
@@ -3762,7 +3834,7 @@ async function init(){
     }
     prog(0.95,'Компиляция шейдеров');await nextFrame();
     updateGrass(camera.position);updateTrees();updateShadow();
-    buildStumps();spells.init();spells.pilbidrio.restore(savedState?.bones);spells.flourish.restore(savedState?.flourish);spells.flasks.restore(savedState?.flasks);spells.cauldrons.restore(savedState?.cauldrons);spells.breakthrough.restore(savedState?.walls);renderer.compile(scene,camera);renderFrame();
+    buildStumps();spells.init();spells.alive.addGraves(opushkaGraves());spells.alive.restore(savedState?.alive);spells.pilbidrio.restore(savedState?.bones);spells.flourish.restore(savedState?.flourish);spells.flasks.restore(savedState?.flasks);spells.cauldrons.restore(savedState?.cauldrons);spells.breakthrough.restore(savedState?.walls);renderer.compile(scene,camera);renderFrame();
     mpNet.start();
     prog(1,'Готово');$('#status').textContent='Лес готов. Нажми, чтобы войти.';$('#go').disabled=false;started=true;window.__ready=true;
     if(saveRecord){

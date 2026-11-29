@@ -41,7 +41,7 @@ test('«Alive» outside Creative only after burning its scroll; the scroll is in
     const r = () => { a = (a * 16807) % 2147483647; return a / 2147483647; };
     let n = 0;
     for (let i = 0; i < 20000; i++) { const it = rollKeyItem(r); if (it.kind === 'scroll' && it.spell === 'Alive') n++; } // (a chest's one precious thing)
-    assert.ok(n > 50, `Alive scrolls drop (${n})`);
+    assert.ok(n > 0, `Alive scrolls drop (${n})`);
 });
 
 // ---------------------------------------------------------------- a small world

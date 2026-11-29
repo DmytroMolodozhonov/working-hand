@@ -94,6 +94,7 @@ export class OpushkaNihilis extends Nihilis {
             if(point&&contains(point,.35)&&!this.covered(o,point,by,entity.id,0))mind.release(owner);
         }
         if(net?.isClient)return;
+        for(const body of spells.alive?.targets()||[]) if(contains(body.c,body.r)&&!this.covered(o,body.c,by,body.id,0))spells.alive.hit(body.undead,'Nihilis',NIHIL.BIG);
         for(const npc of api.village?.()?.people||[]){
             if(npc.dead||npc.id===by)continue;
             const p=npc.pos.clone().add(new Vector3(0,.9,0));
