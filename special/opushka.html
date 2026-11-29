@@ -186,7 +186,7 @@ const wandHand=zns.set.config.leftHanded?'L':'R';
 const heroElement=normalizeElement(zns.set.config.hero?.element);
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado','WaterPart','WaterVortexSuperMaxima']);
+const requiredScrolls=new Set(['CreateHouse','WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado','WaterPart','WaterVortexSuperMaxima']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -221,6 +221,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:max=>inventory?.liquidateHeld(max),wandOwned:()=>!!inventory?.wandItem,liquidateGround,
   pressTerrain,applySubsidence,quakeTerrain,tornadoTerrain,circleTerrain,totalTerrain,inspiriusTerrain,pose:()=>zns.live()?zns.raw:null,inventory:()=>inventory,flaskSand,
   aliveTrees,treeLook,treeAwake,treeFall,treePlant,massStructure,liftStructure,
+  houseTakeTree,houseInterior:paintHouseInterior,consumeHousePile:entry=>inventory.discardLoose(entry),houseDawn:()=>setTod('mist'),
   materialMined:receiveVortexMines,vortexCanTake,vortexTake,vortexSettle,vortexTree:(i,p)=>fellTree(i,p[0],p[2],.3),
   boneRest:bone=>rp(bone),stitchMaterial,seeMaterial,renderSee,qualityScale:()=>Q.scale,
   wallWorld:{
@@ -247,7 +248,15 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   suitUp:()=>inventory?.suitUp(),
   up:()=>{if(player.locked||!player.grounded&&!player.swimming)return false;player.grounded=false;player.vy=Math.max(player.vy,player.swimming?5.2:4.4);return true;},
   standSpell:standInCave,
-  oink: (pg) => audio.oink && audio.oink(pg, 1.4), fell: (i, x, z, k) => fellTree(i, x, z, k), respawn: () => { player.pos.set(MEADOW[0] - 4 + Math.random() * 3, 0, MEADOW[1] + 14 + Math.random() * 3); player.pos.y = groundH(player.pos.x, player.pos.z); player.vel.set(0, 0, 0); player.vy = 0; } });
+  oink: (pg) => audio.oink && audio.oink(pg, 1.4), fell: (i, x, z, k) => fellTree(i, x, z, k), respawn: () => {
+    const home=spells.house?.spawnAt();
+    if(home)player.pos.copy(home);
+    else{
+      player.pos.set(MEADOW[0] - 4 + Math.random() * 3, 0, MEADOW[1] + 14 + Math.random() * 3);
+      player.pos.y=groundH(player.pos.x,player.pos.z);
+    }
+    player.vel.set(0,0,0);player.vy=0;
+  } });
 window.__spells = spells; mpNet.spells = spells;
 let _hudT = 0;
 let _hpShown = -1;
@@ -1867,6 +1876,10 @@ function updatePlayer(dt){
   //  faster steps run, a squat crouches, a jump jumps — ZnsArms.drive; the keys and the mouse only while the camera does not see the player)
   const cam=playing?zns.drive(player,dt):null;player.camDrive=!!cam;
   if(cam){fx=0;fz=cam.run?1:0;if(cam.jump)joy.jump=true;}
+  if(player.sleepHome){
+    if(spells.house.sleepTime>=1.5&&(joy.jump||!AUTO&&keys.Space))spells.house.wake();
+    joy.jump=false;fx=0;fz=0;
+  }
   if(player.locked){fx=0;fz=0;}const run=cam?cam.k>0.55:keys.ShiftLeft||keys.ShiftRight||Math.hypot(joy.x,joy.y)>0.92;
   const len=Math.hypot(fx,fz);if(len>1){fx/=len;fz/=len;}
   player.crouch=cam?cam.crouch:!AUTO&&!!(keys.ControlLeft||keys.ControlRight||keys.KeyX);
@@ -2010,11 +2023,15 @@ function updatePlayer(dt){
   if(player.grounded)player.bob+=dt*speed*(run?2.1:2.4);
   if(player.view==='first'){
     charRoot.visible=!!charRig&&!charCustom&&!spells.me.burst;headSeen(false); // (the game's first person: you see your own body and arms, not your head)
-    const eye=1.68-(player.crouch?0.45:0)+(player.grounded?Math.sin(player.bob*2)*0.028*Math.min(speed,3)/1.65:0)-player.landT*0.6;
+    const eye=(player.sleepHome ? .79 : 1.68)-(player.crouch&&!player.sleepHome?0.45:0)+(player.grounded?Math.sin(player.bob*2)*0.028*Math.min(speed,3)/1.65:0)-player.landT*0.6;
     // (the author 23.11: «когда бежал, на секунду увидел своё плечо»: running the body leans and the shoulders swing up to the eyes — the eye goes a
     //  little further forward the faster one moves, so the shoulder stays behind the near edge of the view)
     const fwdE=0.1+0.09*Math.min(speed/3,1)+(player.camDrive?0.04:0);
-    camera.position.set(player.pos.x+Math.cos(player.bob)*0.012*Math.min(speed,3)-Math.sin(player.yaw)*fwdE,player.pos.y+eye,player.pos.z-Math.cos(player.yaw)*fwdE);
+    const bed=player.sleepHome;
+    if(bed?.bedPose){
+      camera.position.copy(bed.bedPose).addScaledVector(new V3(-Math.sin(bed.yaw),0,-Math.cos(bed.yaw)),1.55);
+      camera.position.y+=.18;
+    }else camera.position.set(player.pos.x+Math.cos(player.bob)*0.012*Math.min(speed,3)-Math.sin(player.yaw)*fwdE,player.pos.y+eye,player.pos.z-Math.cos(player.yaw)*fwdE);
     camera.rotation.set(player.pitch,player.yaw,Math.cos(player.bob)*0.002*Math.min(speed,3),'YXZ');
   }else{
     charRoot.visible=!spells.me.burst;headSeen(true);
@@ -2892,8 +2909,8 @@ function makePocket(){
       src.connect(gain).connect(this.context.destination);src.start();
     }};
   return new OpushkaInventory({main:wandHand,creative:CREATIVE,scene,renderer,rig:()=>charRig,player:()=>player,notify:gameNotify,
-    touch:(hand,pos)=>village?.touchDoor(pos)||caveLoot?.hand(hand,pos),reading:(hand)=>scrollReader?.readingSide===(hand==='L'?'left':'right'),
-    pay:(item,pos)=>spells.cauldrons?.deposit(item,pos)||village?.pay(item,pos),
+    touch:(hand,pos)=>spells.house?.touch(hand,pos)||village?.touchDoor(pos)||caveLoot?.hand(hand,pos),reading:(hand)=>scrollReader?.readingSide===(hand==='L'?'left':'right'),
+    pay:(item,pos)=>spells.cauldrons?.deposit(item,pos)||spells.house?.deposit(item,pos)||village?.pay(item,pos),
     keepFlask:(pos)=>!!spells.cauldrons?.opening(pos,1.1),
     blocked:(x,y,z)=>surfaceDensity(x,y,z)>.02||!!village?.collisionBoxes(x,x,z,z).some(b=>y>b.minY&&y<b.maxY),
     sound:(cue)=>SoundManager.prototype.playPocket.call(uiAudio,cue),disabled:()=>!playing||!!player.locked||!!charCustom,
@@ -2941,7 +2958,7 @@ function makeScrollReader(){
 }
 function makeTown(site,starter){
   const origin=new V3(site.x,0,site.z);
-  const town=new OpushkaVillage({scene,ground:groundH,foundationGround:(x,z)=>groundH(x,z,originalHeights),player:()=>player,
+  const town=new OpushkaVillage({scene,ground:groundH,foundationGround:(x,z)=>groundH(x,z,originalHeights||HGT),player:()=>player,
     possessed:(person,dt)=>spells.imperius.stepResident(person,dt),
     possessionStrike:person=>spells.imperius.residentImpact(person),
     wallBlocked:(x,y,z,r)=>spells.breakthrough?.blocks(x,y,z,r,1.55)||spells.bridge?.blocks(x,y+.38,z,r,1.17),
@@ -2974,6 +2991,10 @@ function makeTown(site,starter){
     hiddenByDust:(from,to)=>spells.hiddenByEarthVeil(from,to),combatClue:(id,pos,boss)=>spells.combatClue(id,pos,boss),
     mergeGeometries,fall:tipAvatar,stepLimp:(rig,dt,state)=>stepLimp(rig,bodyWorld,dt,state),
     recover:(rig,state)=>recoverLimp(rig,bodyWorld,state)},origin,site);
+  if(site.playerHome){
+    town.inventory=inventory;
+    return town;
+  }
   if(starter&&!savedState)town.putTestGear(inventory);
   town.stock(inventory,starter&&!savedState);
   town.restore(savedState?.towns?.[site.id]);
@@ -3009,7 +3030,10 @@ function standInCave(){
 }
 function updateCharacter(dt,speed){
   if(charCustom&&charRig?.cape)charRig.cape.mesh.visible=false;
-  charRoot.position.copy(player.pos);charRoot.rotation.y=player.faceYaw;animateExplorerWings(dt);
+  const bed=player.sleepHome;
+  charRoot.position.copy(bed?.bedPose||player.pos);
+  charRoot.rotation.set(bed?-Math.PI*.5:0,bed?bed.yaw:player.faceYaw,0,'YXZ');
+  animateExplorerWings(dt);
   if(charCustom)animateCustom(charCustom,dt,speed,player);else animateMannequin(charRig,dt,speed,player);
   if(inventory&&playing&&!spells.imperius?.busy)inventory.update(dt,zns.live()?zns.raw:null,zns.dirs);
 }
@@ -3273,6 +3297,11 @@ function buildStumps(){
     if(pale){col[i*3]=0.62*k;col[i*3+1]=0.46*k;col[i*3+2]=0.28*k;}else{col[i*3]=0.16*k;col[i*3+1]=0.12*k;col[i*3+2]=0.09*k;}}
   g.setAttribute('color',new THREE.BufferAttribute(col,3));g.computeVertexNormals();
   stumpMesh=new THREE.InstancedMesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.95}),FALLEN_MAX);stumpMesh.count=0;stumpMesh.castShadow=stumpMesh.receiveShadow=true;stumpMesh.frustumCulled=false;scene.add(stumpMesh);
+}
+function houseTakeTree(i){
+  if(!Number.isInteger(i)||i<0||i>=TN||FELL[i])return;
+  FELL[i]=1;
+  _trF=-1;lastLod.set(1e9,0,1e9);
 }
 function treeSupported(i){
   return surfaceDensity(TX[i],TY[i]-0.25,TZ[i])>=0;
@@ -3979,6 +4008,8 @@ function sceneSnapshot(){
     cauldrons:spells.cauldrons?.snapshot(),
     walls:spells.breakthrough?.snapshot(),
     bridges:spells.bridge?.snapshot(),
+    playerHouses:spells.house?.snapshot(),
+    homeSpawn:spells.house?.spawnId,
     towns:{...savedState?.towns,...Object.fromEntries(village.active.map(town=>[town.id,town.snapshot()]))},
   }};
 }
@@ -4029,6 +4060,17 @@ function buildInteriorMask(){
   }
   const tex=new THREE.DataTexture(mask,size,size,THREE.RedFormat);
   tex.minFilter=tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true;U.uInteriors.value=tex;
+}
+function paintHouseInterior(home){
+  const tex=U.uInteriors.value;
+  const size=tex.image.width,mask=tex.image.data;
+  const r=Math.ceil(Math.hypot(home.width,home.depth)*.5+1);
+  const c=Math.cos(home.yaw),s=Math.sin(home.yaw);
+  for(let z=-r;z<=r;z++)for(let x=-r;x<=r;x++){
+    if(Math.abs(x*c-z*s)>home.width*.5+.25||Math.abs(x*s+z*c)>home.depth*.5+.25)continue;
+    mask[(home.z+z+HM_HALF)*size+home.x+x+HM_HALF]=255;
+  }
+  tex.needsUpdate=true;
 }
 function restoreSavedPlayer(){
   const s=savedState?.player;
@@ -4104,7 +4146,7 @@ async function init(){
     if(params.get('pitch'))player.pitch=+params.get('pitch');
     restoreSavedPlayer();
     updatePlayer(0.016);refreshLod(camera.position);
-    if(CREATIVE)village=new OpushkaSettlements(worldSites,makeTown,{config:zns.set.config,audio:()=>audio.ctx,player:()=>player,camera:()=>camera,playing:()=>playing&&!spells.me.dead});
+    village=new OpushkaSettlements(worldSites,makeTown,{config:zns.set.config,audio:()=>audio.ctx,player:()=>player,camera:()=>camera,playing:()=>playing&&!spells.me.dead});
     scrollReader=makeScrollReader();
     caveLoot=new OpushkaCaveLoot(caves,{scene,inventory,player:()=>player,net:()=>mpNet.on?mpNet.net:null,
       remote:(id)=>mpNet.remotes.get(id)?.P?.pos,knowsScroll:(item)=>learnedScrolls.has(scrollKey(item)),
@@ -4116,7 +4158,11 @@ async function init(){
     }
     prog(0.95,'Компиляция шейдеров');await nextFrame();
     updateGrass(camera.position);updateTrees();updateShadow();
-    buildStumps();spells.init();spells.alive.addGraves(opushkaGraves());spells.alive.restore(savedState?.alive);spells.snowman.restore(savedState?.snowmen);spells.massLevitation.restore(savedState?.liftedTrees);spells.pilbidrio.restore(savedState?.bones);spells.flourish.restore(savedState?.flourish);spells.flasks.restore(savedState?.flasks);spells.cauldrons.restore(savedState?.cauldrons);spells.breakthrough.restore(savedState?.walls);spells.bridge.restore(savedState?.bridges);spells.groundVortex.restore(savedState?.vortexGround);renderer.compile(scene,camera);renderFrame();
+    buildStumps();spells.init();
+    spells.house.restore(savedState?.playerHouses,savedState?.towns);
+    if(Number.isSafeInteger(savedState?.homeSpawn))spells.house.spawnId=savedState.homeSpawn;
+    if(savedState?.player?.burst&&spells.house.spawnAt())spells.api.respawn();
+    spells.alive.addGraves(opushkaGraves());spells.alive.restore(savedState?.alive);spells.snowman.restore(savedState?.snowmen);spells.massLevitation.restore(savedState?.liftedTrees);spells.pilbidrio.restore(savedState?.bones);spells.flourish.restore(savedState?.flourish);spells.flasks.restore(savedState?.flasks);spells.cauldrons.restore(savedState?.cauldrons);spells.breakthrough.restore(savedState?.walls);spells.bridge.restore(savedState?.bridges);spells.groundVortex.restore(savedState?.vortexGround);renderer.compile(scene,camera);renderFrame();
     mpNet.start();
     prog(1,'Готово');$('#status').textContent='Лес готов. Нажми, чтобы войти.';$('#go').disabled=false;started=true;window.__ready=true;
     if(saveRecord){

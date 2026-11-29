@@ -158,6 +158,8 @@ export class OpushkaCaveLoot {
         try { loot=rollLoot(rand,{ deep:true,count:CHEST_THINGS-1 }); }
         finally { LOOT_FOR.maxMana=previous; }
         loot.push({ kind:'coins',count:5+Math.floor(rand()*296) });
+        // Until sheep are available in Opushka, cave stores supply wool for magic homes.
+        if(rand()<.24)loot.push({kind:'wool',count:3+Math.floor(rand()*3)});
         freshScrolls(loot,rand,this.api.knowsScroll);
         loot.forEach((it,i)=>{it.uid='cave:'+record.id+':'+i;});
         return loot;

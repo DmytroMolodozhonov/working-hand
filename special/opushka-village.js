@@ -136,8 +136,10 @@ function roofing(slate) {
     return map;
 }
 
+let buildingMaterials;
+
 export class OpushkaVillage {
-    constructor(api, origin, {kind='castle',id=0,seed=20311}={}) {
+    constructor(api, origin, {kind='castle',id=0,seed=20311,playerHome=null}={}) {
         this.api = api;
         this.origin = origin;
         this.kind=kind;
@@ -153,9 +155,10 @@ export class OpushkaVillage {
         this.dirtyBatches = new Set();
         this.lanes=[];
         this.rand = createRng(seed);
+        if(!buildingMaterials){
         const wood = siding(false, 22), stones = siding(true, 92), rubble = siding(true, 701, true), cottageStone=siding(true,673,false,true);
         const material = (color, map = null) => new THREE.MeshStandardMaterial({ color, map, bumpMap: map, bumpScale: 0.062, roughness: 0.87 });
-        this.materials = { wood: material(0xf6ce9b, wood), stone: material(0xe5decb, stones), beam: material(0x4c3325, wood),
+        buildingMaterials = { wood: material(0xf6ce9b, wood), stone: material(0xe5decb, stones), beam: material(0x4c3325, wood),
             tile: material(0xd0bab0, roofing(false)), slate: material(0xb9bebc, roofing(true)), plaster: material(0xcfc3a3),
             lime: material(0xf2dfba, cottageStone), ashlar: material(0xf4e1c3, rubble), fadedWood: material(0xb6aa8d, wood),
             floor: material(0x88745b,wood), slab: material(0x9c8d75,cottageStone),
@@ -168,8 +171,10 @@ export class OpushkaVillage {
             castleShadow: material(0x8d8679, rubble), marketCloth: material(0xc0a883),
             glass: new THREE.MeshPhysicalMaterial({ color: 0xe2ece5, roughness: 0.11, metalness: 0.15,
                 transparent: true, opacity: 0.19, depthWrite: false, envMapIntensity: 0.65, side: THREE.DoubleSide }) };
+        }
+        this.materials=buildingMaterials;
         const firstId=id*100;
-        this.homes = houses.map((plan, n) => this.house(plan,firstId+n));
+        this.homes = (playerHome?[playerHome]:houses).map((plan, n) => this.house(plan,firstId+n));
         this.townHomes=[];
         if(kind==='castle'){
             this.castle=buildOpushkaCastle(this,CASTLE_PLAN,firstId+this.homes.length);
@@ -182,7 +187,7 @@ export class OpushkaVillage {
             ground: (x,z,y) => this.floor(x,y-.37,z,api.ground(x,z), .07),
             blocked: (x,y,z) => this.collisionBoxes(x,x,z,z).some(b => y > b.minY && y < b.maxY),
         };
-        this.trail();
+        if(!playerHome)this.trail();
         this.makeIndex();
         this.routes=new TownRoutes(this.lanes,(a,b)=>this.routeBlocked(a,b));
         this.batchBuildings();
@@ -565,6 +570,7 @@ export class OpushkaVillage {
             add('linen',bx,.51,bz-.55,.71,.15,.43,{geometry:pillow,solid:false});
             for(const sx of [-1,1])for(const sz of [-1,1])add('beam',bx+sx*.37,.16,bz+sz*.75,.12,.28,.12,{solid:false});
             home.bed=this.localPoint(home,bx+.78,0,bz+.47);
+            if(this.kind==='player')home.bedPose=this.localPoint(home,bx,.52,bz+.68);
             home.bedParts=this.parts.slice(firstBedPiece);
         }
         const tx=w-.75,tz=shop?.17:-d+1.12;
@@ -582,6 +588,12 @@ export class OpushkaVillage {
         }
         add('dark',tx-.12,.815,tz-.26,.15,.11,.14,{solid:false});
         add('ashlar',tx+.15,.815,tz+.29,.25,.061,.18,{solid:false,turn:.23});
+        if(this.kind==='player'){
+            const divider=w-2.05,wallHeight=2.48;
+            this.wallPanel(home,'wood',divider,wallHeight/2,-(d+.52)/2,.14,wallHeight,d-.52);
+            this.wallPanel(home,'wood',divider,wallHeight/2,(d+1.15)/2,.14,wallHeight,d-1.15);
+            this.piece(home,'beam',divider,2.29,.315,.17,.38,1.68);
+        }
         home.work=this.localPoint(home,tx-.18,0,tz+1.15);
         home.threshold=this.localPoint(home,entry,0,d-.48);
         home.outside=this.localPoint(home,entry,0,d+1.58);
@@ -1735,7 +1747,8 @@ export class OpushkaVillage {
 
 export class OpushkaSettlements {
     constructor(sites, create, api) {
-        this.sites=sites;
+        this.sites=[...sites];
+        this.playerHomes=new Map();
         this.api=api;
         this.attention=new Attention();
         this.speech=new Speech({engine:api.config.villagerVoiceEngine,master:()=>api.config.talkVolume ?? .4,audioContext:api.audio,
@@ -1754,6 +1767,20 @@ export class OpushkaSettlements {
         site.instance=this.create(site,site.id===0);
         this.active.push(site.instance);
     }
+
+    addPlayerHome(rec,plan,state) {
+        const site={id:rec.id,kind:'player',x:rec.x,z:rec.z,seed:rec.id,playerHome:plan};
+        this.sites.push(site);
+        this.open(site);
+        const town=site.instance,home=town.homes[0];
+        home.owner=rec.owner;
+        home.level=rec.level;
+        if(state)town.restore(state);
+        this.playerHomes.set(rec.id,site);
+        return home;
+    }
+
+    playerHome(id) { return this.playerHomes.get(id)?.instance; }
 
     get people() { return this.active.flatMap(t=>t.people); }
 
