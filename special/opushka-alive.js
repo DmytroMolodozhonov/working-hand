@@ -6,7 +6,7 @@ import { disposeModel } from '../src/game/ItemTypes.js';
 
 const up = new Vector3(0,1,0);
 const vector = value => Array.isArray(value) && value.length===3 && value.every(Number.isFinite);
-const blade = 'Alive';
+const normalSpell = 'Alive';
 
 export class OpushkaAlive {
     constructor(spells) {
@@ -33,10 +33,16 @@ export class OpushkaAlive {
         });
     }
 
-    get mine() {
+    get drain() {
         const me = this.spells._myId();
-        return [...this.actors.values()].some(actor=>actor.by===me && (actor.phase==='rise'||actor.phase==='alive'));
+        let rate=0;
+        for(const actor of this.actors.values())if(actor.by===me&&(actor.phase==='rise'||actor.phase==='alive')) {
+            rate+=actor.max?ALIVE.MAX_DRAIN:ALIVE.DRAIN;
+        }
+        return rate;
     }
+
+    get mine() { return this.drain>0; }
 
     addGraves(centres) {
         const stone = new MeshStandardMaterial({ color: 0x656962, roughness: .92 });
@@ -88,36 +94,56 @@ export class OpushkaAlive {
         return nearest;
     }
 
-    cast() {
+    cast(name=normalSpell) {
         const { spells,api } = this, net=api.net(), by=spells._myId();
         if (this.pending || this.mine) { api.hud('Ваш слуга уже ожил. Скажите «Стоп», чтобы отпустить его'); return; }
         if (api.armRaised(api.wandHand())===false) { api.hud('Поднимите руку и укажите на дерево или могилу'); return; }
         const {o,d}=spells.aim(false), target=this.find(o,d,by);
         if (!target) { api.hud('Укажите на дерево или могилу'); return; }
-        const cost=spells.noHarm?0:SPELL_COST[blade];
-        if (spells.mana<cost) { api.hud('Для «Alive» нужно 25 маны'); return; }
+        const max=name==='AliveMaxima';
+        const cost=spells.noHarm?0:SPELL_COST[name];
+        if (spells.mana<cost) { api.hud('Для «'+(max?'Alive Максима':'Alive')+'» нужно '+cost+' маны'); return; }
         const id=++spells._seq;
         spells.mana-=cost;
         if (net?.isClient) {
             this.pending={id,cost,at:this.clock+4};
-            net.send({t:'opalive',mode:'ask',id,o:o.toArray(),d:d.toArray()});
-        } else this.wake(target,by,id);
+            net.send({t:'opalive',mode:'ask',id,max,o:o.toArray(),d:d.toArray()});
+        } else this.wake(target,by,id,max);
     }
 
-    wake(target,by,id) {
-        const body=this.spells._bodyOf(by), p=target.p.clone();
-        const yaw=target.grave ? this.graves.get(target.grave).yaw :
-            Math.atan2(p.x-body.x,p.z-body.z);
-        const data={...target,p:p.toArray(),yaw,by,id};
-        const actor=this.spawn(data);
-        if (!actor) return false;
-        this.api.net()?.send({t:'opalive',mode:'wake',...data});
-        return true;
+    group(target) {
+        if(target.grave){
+            const cemetery=id=>id.slice(0,id.lastIndexOf('-'));
+            const neighbours=[...this.graves.values()]
+                .filter(grave=>grave.id!==target.grave&&cemetery(grave.id)===cemetery(target.grave)&&!this.opened.has(grave.id))
+                .map(grave=>({grave:grave.id,p:grave.p}));
+            return [target,...neighbours];
+        }
+        const around=this.api.aliveTrees(target.p.x,target.p.z,ALIVE.MAX_R)
+            .filter(tree=>tree.i!==target.tree&&!tree.sap&&!tree.fell)
+            .map(tree=>({tree:tree.i,p:new Vector3(tree.x,tree.y,tree.z)}))
+            .sort((a,b)=>a.p.distanceToSquared(target.p)-b.p.distanceToSquared(target.p));
+        return [target,...around.slice(0,ALIVE.MAX_N-1)];
+    }
+
+    wake(target,by,id,max=false) {
+        const body=this.spells._bodyOf(by);
+        const list=max?this.group(target):[target];
+        let accepted=false;
+        for(const [i,entry] of list.entries()){
+            const {p}=entry;
+            const yaw=entry.grave?this.graves.get(entry.grave).yaw:Math.atan2(p.x-body.x,p.z-body.z);
+            const data={...entry,p:p.toArray(),yaw,by,id,max,first:!accepted,delay:i*.28};
+            if(!this.spawn(data))continue;
+            accepted=true;
+            this.api.net()?.send({t:'opalive',mode:'wake',...data});
+        }
+        return accepted;
     }
 
     spawn(data, sync = false) {
         const {api,spells}=this;
-        const key=data.by+':'+data.id;
+        const key=data.by+':'+data.id+':'+(data.grave??data.tree);
         if (this.actors.has(key)) return null;
         const skel=typeof data.grave==='string', grave=skel&&this.graves.get(data.grave);
         const own=!skel&&api.treeLook(data.tree,data.yaw);
@@ -132,17 +158,18 @@ export class OpushkaAlive {
         model.rotation.y=data.yaw;
         api.scene.add(model);
         const t={...data,key,model,skel,d:{x:data.p[0],y:data.p[1],z:data.p[2]},hp:ALIVE.HP,
-            phase:'rise',form:0,theta:0,omega:0,walkT:0,speed:0,burnT:0,pt:0,swing:null,swingSide:0,nextSwing:this.clock,
+            phase:'rise',form:-(data.delay||0)/(skel?SKEL.RISE:ALIVE.GROW),theta:0,omega:0,walkT:0,speed:0,burnT:0,pt:0,swing:null,swingSide:0,nextSwing:this.clock,
             lastSent:this.clock};
         this.actors.set(key,t);
         if (!sync) {
             spells.flash(model.position.clone().addScaledVector(up,.8),0x9bff75,.95,.24);
             spells.sound('shield',model.position,.55);
             spells.noteInvisibleAction(data.by);
-            if (data.by===spells._myId()) {
+            if (data.first && data.by===spells._myId()) {
+                const name=data.max?'AliveMaxima':normalSpell;
                 this.pending=null;
-                spells._succeeded(blade);
-                spells.recordDarkCast(blade);
+                spells._succeeded(name);
+                spells.recordDarkCast(name);
             }
         }
         return t;
@@ -381,9 +408,9 @@ export class OpushkaAlive {
             else if(t.to)t.model.position.lerp(t.to,1-Math.exp(-dt*10));
             if(this.actors.has(t.key))this.animation._pose(t,dt);
         }
-        const own=this.mine;
-        if(own&&!spells.noHarm){
-            spells.mana=Math.max(0,spells.mana-dt*ALIVE.DRAIN);
+        const drain=this.drain;
+        if(drain&&!spells.noHarm){
+            spells.mana=Math.max(0,spells.mana-dt*drain);
             if(spells.mana<=0)this.release();
         }
         for (const [by, order] of this.orders) if(order.until<=this.clock)this.orders.delete(by);
@@ -411,7 +438,7 @@ export class OpushkaAlive {
             if(m.mode==='order'&&active)this.order(m.from,o,d);
             if(m.mode==='ask'&&!active&&Number.isSafeInteger(m.id)) {
                 const target=this.find(o,d,m.from);
-                if(target&&this.wake(target,m.from,m.id))return;
+                if(target&&this.wake(target,m.from,m.id,m.max===true))return;
                 net.sendTo(m.from,{t:'opalive',from:'H',mode:'reject',id:m.id});
             }
             return;
@@ -447,7 +474,7 @@ export class OpushkaAlive {
         for (const grave of this.dug)net.sendTo(id,{t:'opalive',from:'H',mode:'dug',grave});
         for (const [tree,record] of this.logs)net.sendTo(id,{t:'opalive',from:'H',mode:'log',tree,...record});
         for(const t of this.actors.values())net.sendTo(id,{t:'opalive',from:'H',mode:'wake',
-            id:t.id,by:t.by,tree:t.tree,grave:t.grave,p:t.model.position.toArray(),yaw:t.model.rotation.y,sync:true});
+            id:t.id,by:t.by,tree:t.tree,grave:t.grave,max:t.max,p:t.model.position.toArray(),yaw:t.model.rotation.y,sync:true});
     }
 
     snapshot() {
