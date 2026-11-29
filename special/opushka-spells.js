@@ -48,6 +48,8 @@ import { OpushkaElectrum } from './opushka-electrum.js';
 import { OpushkaAxis } from './opushka-axis.js';
 import { OpushkaPilbidrio } from './opushka-pilbidrio.js';
 import { OpushkaDie } from './opushka-die.js';
+import { OpushkaReperio } from './opushka-reperio.js';
+import { DarkHero, onDarkCast } from '../src/game/DarkMagic.js';
 import { OpushkaGodsShield } from './opushka-gods-shield.js';
 import { PGODS } from '../src/game/ProtectionGods.js';
 import { overgrownPush, overgrownRange } from '../src/game/Overgrown.js';
@@ -142,6 +144,7 @@ export const SPELLS = {
     SunRay: {ru:'Sun Ray',kind:'sunRay'},
     Helios: {ru:'Helios',kind:'helios'},
     Axis: {ru:'Axis',kind:'axis'},
+    Reperio: {ru:'Reperio',kind:'reperio'},
     Attack: {ru:'Атак',kind:'context'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
@@ -206,6 +209,8 @@ export class OpushkaSpells {
         this.bolts = [];
         this.scatterFalls=new Map();
         this.successes = new Set();
+        this.lastDeath=null;
+        this.dark=new DarkHero({hud:{setVoice:message=>api.hud(message.replace(/<[^>]+>/g,''))}});
         this.mana = this.maxMana = MANA.BASE;
         this.clashes = new Map();
         this.shields = [];   // {by, pos, dir, sphere, t, life, mesh}
@@ -248,6 +253,7 @@ export class OpushkaSpells {
         this.axis=new OpushkaAxis(this);
         this.pilbidrio=new OpushkaPilbidrio(this);
         this.die=new OpushkaDie(this,this.pilbidrio.fx);
+        this.reperio=new OpushkaReperio(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -298,7 +304,7 @@ export class OpushkaSpells {
         // a few of each, drawn once on loading (their shaders are made now)
         const warm = [new THREE.Mesh(this.shieldDisc, this.shieldMat), new THREE.Mesh(this.coreGeo, new THREE.MeshBasicMaterial({ color: 0xffffff })), new THREE.Sprite(new THREE.SpriteMaterial({ map: this.halo, blending: THREE.AdditiveBlending, depthWrite: false }))];
         for (const w of warm) { w.position.set(0, -500, 0); scene.add(w); }
-        for(const sample of [...this.sunRay.sampleModels(),...this.helios.sampleModels(),...this.axis.sampleModels()]){sample.position.set(0,-500,0);scene.add(sample);warm.push(sample);}
+        for(const sample of [...this.sunRay.sampleModels(),...this.helios.sampleModels(),...this.axis.sampleModels(),this.reperio.sample()]){sample.position.set(0,-500,0);scene.add(sample);warm.push(sample);}
         this._warm = warm;
         this.voice = new VoiceService();
         this.voice.setPreference(this.api.voiceSettings?.voiceEngine);
@@ -350,7 +356,7 @@ export class OpushkaSpells {
         if (spoken in ALIAS) spoken = ALIAS[spoken];
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -511,6 +517,7 @@ export class OpushkaSpells {
             else this.thunderwave.cast();
             return;
         }
+        if(S?.kind==='reperio'){this.reperio.cast();return;}
         if(S?.kind==='axis'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите это заклинание со свитка');
             else this.axis.cast();
@@ -820,6 +827,10 @@ export class OpushkaSpells {
         this.mana = Math.min(this.maxMana,this.mana+gain);
         this.flash(point,0x6abfff,1.3,.17);
         this.api.hud('Кристалл маны · +'+gain);
+    }
+
+    recordDarkCast(name) {
+        onDarkCast(this,name);
     }
 
     _succeeded(name) {
@@ -1337,7 +1348,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(name==='Kidarius'||name==='Die'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis'].includes(SPELLS[name].kind))return false;
+        if(name==='Kidarius'||name==='Die'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1350,7 +1361,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         if((SPELLS[m.n].kind==='overgrown'||m.n==='Kidarius'||m.n==='Electrum'||m.n==='Pilbidrio'||m.n==='Die')&&this.api.net()?.isHost){
@@ -1754,6 +1765,7 @@ export class OpushkaSpells {
     update(dt) {
         const { U } = this.api;
         this._me(dt);
+        this.reperio?.update(dt);
         this.drawdown?.update(dt);
         this.flasks?.update(dt);
         this.cauldrons?.update(dt);
@@ -2755,6 +2767,9 @@ export class OpushkaSpells {
             me.dead = HERO.RESPAWN; me.stun = 0; me.frozen = 0;
             const who = by && by !== this._myId() ? this.api.nameOf(by) : null;
             this.api.hud(who ? `☠️ Вас победил ${who} — встанете на поляне` : '☠️ Вы погибли — встанете на поляне');
+            const {x,y,z}=this.api.player().pos;
+            this.lastDeath={x,y,z,t:Date.now()};
+            this.dark.onDeath();
             this.mana=this.maxMana=MANA.BASE;this.successes.clear();
             this.api.net()?.send({ t: 'died', by }, true);
         }

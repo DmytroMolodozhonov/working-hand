@@ -3496,7 +3496,7 @@ function sceneSnapshot(){
   return {...saveRecord,updated:Math.max(Date.now(),saveRecord.updated+1),opushka:{
     player:{pos:player.pos.toArray(),yaw:player.yaw,pitch:player.pitch,view:player.view,mana:spells.mana,maxMana:spells.maxMana,burst:!!spells.me.burst,
       firstSpells:[...spells.successes]},
-    tod:todKey,axisPhase,bones:spells.pilbidrio?.snapshot(),quality:qKey,gear:inventory.snapshot(),learned:[...learnedScrolls], terrain:[...terrainEdits],
+    tod:todKey,axisPhase,lastDeath:spells.lastDeath,dark:spells.dark.snapshot(),bones:spells.pilbidrio?.snapshot(),quality:qKey,gear:inventory.snapshot(),learned:[...learnedScrolls], terrain:[...terrainEdits],
     sand:Array.from(harvestedSand,k=>[k,SAND[k]]),fell:FELL.subarray(0,TN).reduce((out,value,i)=>{if(value)out.push(i);return out;},[]),
     drawdown:{trees:[...drawdownTrees],rocks:[...drawdownRocks]},
     caveRubble:caves.rubbleSnapshot(),
@@ -3570,6 +3570,9 @@ function restoreSavedPlayer(){
     for(const name of s.firstSpells||[])if(typeof name==='string')spells.successes.add(name);
   }
   inventory.restore(savedState?.gear);
+  const death=savedState?.lastDeath;
+  if(death&&[death.x,death.y,death.z].every(Number.isFinite))spells.lastDeath=death;
+  spells.dark.restore(savedState?.dark);
   if(s?.burst){
     spells.api.respawn();
     inventory.newDeathWand();
@@ -3593,7 +3596,7 @@ async function init(){
     restoreWorldSurface();
     caves.restoreRubble(savedState?.caveRubble);
     buildInteriorMask();
-    minimap=new OpushkaMap($('#terrain-map'),{heights:HGT,forest:FOR,water:HYD,size:HM_N,half:HM_HALF,step:HM_STEP,caves,buildings:()=>village?.homes||[],chests:()=>caveLoot?.mapChests()||[]});
+    minimap=new OpushkaMap($('#terrain-map'),{heights:HGT,forest:FOR,water:HYD,size:HM_N,half:HM_HALF,step:HM_STEP,caves,buildings:()=>village?.homes||[],chests:()=>caveLoot?.mapChests()||[],seekPath:()=>spells.reperio?.game.hud.seekPath});
     const half=new Uint16Array(HM_N*HM_N*4);for(let i=0;i<HM_N*HM_N;i++){half[i*4]=THREE.DataUtils.toHalfFloat(HGT[i]);half[i*4+1]=THREE.DataUtils.toHalfFloat(CAN[i]);half[i*4+2]=THREE.DataUtils.toHalfFloat(FOR[i]);half[i*4+3]=THREE.DataUtils.toHalfFloat(LUSH[i]);}
     const hmTex=new THREE.DataTexture(half,HM_N,HM_N,THREE.RGBAFormat,THREE.HalfFloatType);hmTex.minFilter=hmTex.magFilter=THREE.LinearFilter;hmTex.wrapS=hmTex.wrapT=THREE.ClampToEdgeWrapping;hmTex.needsUpdate=true;U.uHM.value=hmTex;hmSrc=new THREE.DataTexture(half,HM_N,HM_N,THREE.RGBAFormat,THREE.HalfFloatType);
     const geo=new Uint8Array(HM_N*HM_N*4);

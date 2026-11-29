@@ -13,6 +13,7 @@ import { OpushkaGodsShield } from '../../special/opushka-gods-shield.js';
 import { OpushkaElectrum } from '../../special/opushka-electrum.js';
 import { axisPresetPhase, axisSun } from '../../special/opushka-axis.js';
 import { OpushkaPilbidrio } from '../../special/opushka-pilbidrio.js';
+import { OpushkaReperio } from '../../special/opushka-reperio.js';
 
 const landscape = {
     groundH: () => -5,
@@ -424,4 +425,36 @@ test('Die pierces an ordinary shield and drains mana only during its beam clash'
     for (let i = 0; i < 10; i++) spells._stepClashes(0.1);
     assert.ok(Math.abs(spells.mana - 1189) < 0.0001);
     assert.equal(spells.clashes.size, 1);
+});
+
+test('Reperio guides only to the caster’s own remains or last recorded death', () => {
+    const hero = { pos: new Vector3(0, 1, 0) };
+    const bones = new Map([['foreign:bones:zz:1', {
+        id: 'foreign:bones:zz:1', owner: 'foreign', p: [12, 0, 0],
+    }]]);
+    const spells = {
+        api: { scene: new Scene(), player: () => hero, hud: () => {}, groundH: () => 0, waterAt: () => 0 },
+        _myId: () => 'me', _succeeded: () => {}, sound: () => {},
+        pilbidrio: { bones }, me: { dead: 0 }, mana: 30, glow: { spawn: () => {} },
+        recordDarkCast(name) { this.darkCast = name; },
+    };
+    const reperio = new OpushkaReperio(spells);
+    assert.equal(reperio.cast(), false);
+    assert.equal(spells.mana, 30);
+
+    spells.lastDeath = { x: 27, y: 0, z: 0 };
+    assert.equal(reperio.cast(), true);
+    assert.equal(spells.mana, 20);
+    assert.equal(spells.darkCast, 'Reperio');
+    assert.equal(reperio.target.from, 'record');
+    assert.ok(reperio.game.hud.seekPath.points.length > 3);
+    const mine = { id: 'me:bones:zz:2', owner: 'me', p: [22, 0, 1] };
+    bones.set(mine.id, mine);
+    reperio.update(0.5);
+    assert.equal(reperio.target.from, 'body');
+    assert.equal(reperio.target.x, 22);
+    hero.pos.set(19, 1, 1);
+    reperio.update(0.5);
+    assert.equal(reperio.active, false);
+    assert.equal(reperio.game.hud.seekPath, null);
 });

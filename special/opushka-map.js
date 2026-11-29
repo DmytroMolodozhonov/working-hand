@@ -5,7 +5,7 @@ const MAP_UPDATE_MS = 90;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class OpushkaMap {
-    constructor(canvas, { heights, forest, water, size, half, step, caves, buildings = () => [], chests = () => [] }) {
+    constructor(canvas, { heights, forest, water, size, half, step, caves, buildings = () => [], chests = () => [], seekPath = () => null }) {
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d');
         this.half = half;
@@ -14,6 +14,7 @@ export class OpushkaMap {
         this.last = -Infinity;
         this.buildings = buildings;
         this.chests = chests;
+        this.seekPath = seekPath;
         this.source = document.createElement('canvas');
         this.source.width = this.source.height = size;
         const ctx = this.source.getContext('2d'), pixels = ctx.createImageData(size, size);
@@ -113,6 +114,31 @@ export class OpushkaMap {
             ctx.lineWidth=1.5;
             ctx.fillRect(x-3.3,y-2.8,6.6,5.6);
             ctx.strokeRect(x-3.3,y-2.8,6.6,5.6);
+        }
+        const trail=this.seekPath();
+        if(trail){
+            ctx.save();
+            ctx.strokeStyle='#94fcd5';
+            ctx.shadowColor='#253f45';
+            ctx.shadowBlur=4;
+            ctx.lineWidth=2;
+            ctx.setLineDash([4,4]);
+            ctx.beginPath();
+            for(const [i,point] of trail.points.entries()){
+                const [x,y]=at(point.x,point.z);
+                if(i)ctx.lineTo(x,y);
+                else ctx.moveTo(x,y);
+            }
+            ctx.stroke();
+            const [x,y]=at(trail.target.x,trail.target.z),dx=x-cx,dy=y-cy;
+            const edge=Math.min(1,(cx-10)/Math.max(1,Math.abs(dx)),(cy-10)/Math.max(1,Math.abs(dy)));
+            const tx=cx+dx*edge,ty=cy+dy*edge;
+            ctx.setLineDash([]);
+            ctx.fillStyle='#d8fff1';
+            ctx.beginPath();
+            ctx.arc(tx,ty,3.6,0,2*Math.PI);
+            ctx.fill();
+            ctx.restore();
         }
         ctx.restore();
         ctx.strokeStyle = 'rgba(220,208,173,.38)';
