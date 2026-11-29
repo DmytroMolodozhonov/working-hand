@@ -112,6 +112,15 @@ export class OpushkaWaterVortex {
         return true;
     }
 
+    consume(by) {
+        const run=this.runs.get(by);
+        if(!run)return false;
+        this.runs.delete(by);
+        if(by!==this.spells._myId())this.sendTo(by,{mode:'ended',id:run.id});
+        this.report();
+        return true;
+    }
+
     endRun(run,reason) {
         this.runs.delete(run.by);
         if(run.by===this.spells._myId()){if(reason)this.api.hud(reason);}

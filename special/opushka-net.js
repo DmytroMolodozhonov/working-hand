@@ -84,9 +84,10 @@ export class OpushkaNet {
             this.spells?.groundVortex?.sync(id,net);
             this.spells?.waterVortex?.sync(id,net);
             this.spells?.waterVortex?.bubbles.sync(id,net);
+            this.spells?.iceShards?.sync(id,net);
             this.spells?.massLevitation?.sync(id,net);
         });
-        net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this.spells?.imperius?.disconnect(); this.spells?.massLevitation?.disconnect(); this.spells?.groundVortex?.disconnect(); this.spells?.waterVortex?.disconnect(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
+        net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this.spells?.imperius?.disconnect(); this.spells?.massLevitation?.disconnect(); this.spells?.groundVortex?.disconnect(); this.spells?.waterVortex?.disconnect(); this.spells?.iceShards?.disconnect(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
         addEventListener('beforeunload', () => { try { net.sayGoodbye(); net.leave(); } catch (e) { /* ignore */ } });
         try {
@@ -193,6 +194,7 @@ export class OpushkaNet {
         const dark=this.spells?.dark;
         return { t: 'p', appearance, s: [r2(P.pos.x), r2(P.pos.y), r2(P.pos.z), r3(P.faceYaw), r3(P.yaw), r3(P.pitch), r2(P.vel.x), r2(P.vel.z), r2(P.vy), fl, r2(P.landT || 0), this.spells?.stateBits() || 0], a: [arm('L'), arm('R')], c: curl, limp:limpPose(rig,P.pos), lf:this.spells?.followPose(), wb:this.spells?.waterball?.pose(), ft:P.magicTilt ? r2(P.magicTilt) : undefined,
             dark:dark?.level?[dark.level,dark.skin]:undefined,
+            element:this.spells?.api.element?.()||undefined,
             inspiriusLoot:this.spells?.maxMana>=INSP.SCROLL_MANA||undefined,wound:this.spells?.wounds?.pose() };
     }
 
@@ -339,6 +341,7 @@ export class OpushkaNet {
         if(m.t==='oprescue'){this.spells?.wounds?.message(m,net);return;}
         if(m.t==='opvisiblegodi'){this.spells?.visibleGodi?.receive(m,net);return;}
         if(m.t==='opmasslift'){this.spells?.massLevitation?.receive(m,net);return;}
+        if(m.t==='opiceshard'){this.spells?.iceShards?.message(m,net);return;}
         if(m.t==='opvortexbubble'){this.spells?.waterVortex?.bubbles.message(m,net);return;}
         if(m.t==='opwatervortex'){this.spells?.waterVortex?.message(m,net);return;}
         if(m.t==='opgroundvortex'){this.spells?.groundVortex?.message(m,net);return;}
@@ -410,6 +413,7 @@ export class OpushkaNet {
             R.dark.level=clampDark(dark[0]);
             R.dark.skin=Math.min(R.dark.level,clampDark(dark[1]));
         }else R.dark=null;
+        R.element=['water','earth','fire','air'].includes(m.element)?m.element:null;
         const wb=m.wb;
         if(!R.dead&&Array.isArray(wb)&&wb.length===4&&wb.every(Number.isFinite)&&wb[3]>=.05&&wb[3]<=1.6&&Math.hypot(wb[0]-s[0],wb[1]-s[1],wb[2]-s[2])<8){
             R.waterBall??={pos:new this.api.THREE.Vector3(),radius:0};
