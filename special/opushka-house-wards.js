@@ -5,7 +5,7 @@ import { elementK } from '../src/game/HeroElement.js';
 
 const V3=Vector3,up=new V3(0,1,0),point=new V3();
 const safePoint=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);
-const wardOps=new Set(['new','set','grow','grant','feed','inv','vis']);
+const wardOps=new Set(['new','set','grow','grant','feed','inv','vis','dispel']);
 
 export class OpushkaHouseWards extends HouseWards {
     constructor(spells) {
