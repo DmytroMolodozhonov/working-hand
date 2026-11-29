@@ -17,6 +17,7 @@ import { OpushkaReperio } from '../../special/opushka-reperio.js';
 import { OpushkaNihilis } from '../../special/opushka-nihilis.js';
 import { OpushkaInspirius } from '../../special/opushka-inspirius.js';
 import { OpushkaWounds } from '../../special/opushka-wounds.js';
+import { OpushkaBrainrot } from '../../special/opushka-brainrot.js';
 
 const landscape = {
     groundH: () => -5,
@@ -515,4 +516,16 @@ test('an Opushka resident who reaches a wounded neighbour slows the bleeding', (
     assert.deepEqual(calls, [helper]);
     assert.ok(wounds.stop(victim));
     assert.equal(helper.rescueTarget, null);
+});
+
+test('Brainrot recognizes the host as a humanoid target when judging a guest cast', () => {
+    const host = { kind: 'me', c: new Vector3(0, 1, 4) };
+    const animal = { kind: 'pig', i: 0, c: new Vector3(0, 1, 8) };
+    const brainrot = new OpushkaBrainrot({
+        api: { scene: new Scene() }, _myId: () => 'H',
+        _targets: () => [host, animal], _worldHit: () => null,
+    });
+    const from = new Vector3(0, 1, 0), look = new Vector3(0, 0, 1);
+    assert.equal(brainrot.target(from, look, 'guest'), host);
+    assert.equal(brainrot.target(from, look, 'H'), animal);
 });

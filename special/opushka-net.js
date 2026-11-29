@@ -77,6 +77,7 @@ export class OpushkaNet {
             this.spells?.pilbidrio?.sync(id,net);
             this.spells?.inspirius?.sync(id,net);
             this.spells?.visibleGodi?.sync(id,net);
+            this.spells?.brainrot?.sync(id,net);
         });
         net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
@@ -326,6 +327,11 @@ export class OpushkaNet {
         if(m.t==='opinspirius'){this.spells?.inspirius?.receive(m,net);return;}
         if(m.t==='oprescue'){this.spells?.wounds?.message(m,net);return;}
         if(m.t==='opvisiblegodi'){this.spells?.visibleGodi?.receive(m,net);return;}
+        if(m.t==='opbrainrot'){this.spells?.brainrot?.receive(m,net);return;}
+        if(m.t==='opbrainrot-hit'&&net.isClient&&m.from==='H'&&m.who===net.localId&&Array.isArray(m.d)&&m.d.length===3&&m.d.every(Number.isFinite)){
+            this.spells?.hurtMe('SwordStrike',new this.api.THREE.Vector3(...m.d),m.by,{hp:3,push:2,up:.6});
+            return;
+        }
         if(m.t==='oppower'){this.spells?.powerReturn?.message(m,net);return;}
         if(m.t==='opdie'){this.spells?.die?.message(m,net);return;}
         if(m.t==='oppilbidrio'){this.spells?.pilbidrio?.message(m,net);return;}
