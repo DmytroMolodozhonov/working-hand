@@ -129,6 +129,7 @@ export const SPELLS = {
     TotalDestruction: {ru:'Total Destruction',kind:'totalRuin'},
     TotalDestructionMaxima: {ru:'Total Destruction Maxima',kind:'totalRuin'},
     SunRay: {ru:'Sun Ray',kind:'sunRay'},
+    Attack: {ru:'Атак',kind:'context'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
     Stupefy: { ru: 'Остолбеней', kind: 'bolt', speed: 12, color: 0xff3b3b, core: 0xffd8d0, size: 0.045, hp: 3, stun: 3, life: 2.4 },
     Expelliarmus: { ru: 'Экспеллиармус', kind: 'bolt', speed: 13, color: 0xc8102e, core: 0xffffff, size: 0.045, disarm: true, life: 2.4 },
@@ -326,7 +327,7 @@ export class OpushkaSpells {
         if (why) { spellLog(`«${command}» отсеяно: ${why}`); return; }
         if(spoken==='Stand'&&/^(?:стоп|stop)[.!?]*$/iu.test(command.trim()))spoken='Stop';
         if (spoken in ALIAS) spoken = ALIAS[spoken];
-        if (!SPELLS[spoken]&&!(spoken==='Attack'&&(this.sunRay?.busy||this.whirl?.mine))) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
+        if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
         if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
@@ -411,15 +412,16 @@ export class OpushkaSpells {
 
     /** I cast (voice or key). */
     cast(name,boost=false) {
-        if(name==='Attack'&&this.sunRay?.charged){
-            if(!this.me.dead&&this.me.frozen<=0&&this.me.stun<=0)this.sunRay.attack(true);
-            return;
-        }
-        if(name==='Attack'&&this.whirl?.mine){this.whirl.attack();return;}
         const S = SPELLS[name];
         const water=S?.kind==='waterball'||this.waterball?.state&&(name==='Maxima'||name==='Ice');
         if ((!S&&!water) || S?.kind==='hit' || this.me.dead || this.me.stun > 0&&!['Stand','Stop'].includes(name) || this.me.frozen > 0&&name!=='FireMaxima') {
             if (S && !this.me.dead) this.api.hud(this.me.frozen > 0 ? '❄️ Во льду не поколдуешь' : '💫 Вы оглушены');
+            return;
+        }
+        if(name==='Attack'){
+            if(this.sunRay?.charged)this.sunRay.attack(true);
+            else if(this.whirl?.mine)this.whirl.attack();
+            else this.api.hud('Подготовьте заклинание, затем скажите «Атак»');
             return;
         }
         const building=name==='CreateFlask'||name==='CreateCauldron';
