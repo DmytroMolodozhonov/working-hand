@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Chest, CHEST_W, CHEST_D, CHEST_H } from '../src/entities/Chest.js';
 import { createRng, hashString } from '../src/core/math.js';
-import { CHEST_THINGS, freshScrolls, rollLoot } from '../src/game/ItemTypes.js';
+import { CHEST_THINGS, freshScrolls, LOOT_FOR, rollLoot } from '../src/game/ItemTypes.js';
+import { INSP } from '../src/game/Inspirius.js';
 import { crystalCluster, CRYSTAL } from '../src/game/ManaCrystals.js';
 import { OPUSHKA_SEED } from './opushka-world.js';
 
@@ -134,24 +135,28 @@ export class OpushkaCaveLoot {
         if (record.loot) this.showLoot(record, record.loot);
     }
 
-    open(record, player) {
+    open(record, player, inspiriusLoot=this.api.inspiriusLoot?.()) {
         if (this.opened.has(record.id) || !this.canOpen(player,record)) return;
-        this.publishChest(record,false);
+        this.publishChest(record,false,inspiriusLoot);
     }
 
     liquidateChest(record) {
         if(!record.destroyed&&!this.api.net()?.isClient)this.publishChest(record,true);
     }
 
-    publishChest(record,destroyed) {
-        const msg={t:'oploot-chest',id:record.id,loot:record.loot||this.rollChest(record),destroyed};
+    publishChest(record,destroyed,inspiriusLoot=false) {
+        const msg={t:'oploot-chest',id:record.id,loot:record.loot||this.rollChest(record,inspiriusLoot),destroyed};
         this.message(msg);
         this.api.net()?.send(msg);
     }
 
-    rollChest(record) {
+    rollChest(record,inspiriusLoot=false) {
         const rand = createRng(hashString(record.id) ^ OPUSHKA_SEED);
-        const loot = rollLoot(rand,{ deep:true,count:CHEST_THINGS-1 });
+        const previous=LOOT_FOR.maxMana;
+        let loot;
+        LOOT_FOR.maxMana=inspiriusLoot?INSP.SCROLL_MANA:0;
+        try { loot=rollLoot(rand,{ deep:true,count:CHEST_THINGS-1 }); }
+        finally { LOOT_FOR.maxMana=previous; }
         loot.push({ kind:'coins',count:5+Math.floor(rand()*296) });
         freshScrolls(loot,rand,this.api.knowsScroll);
         loot.forEach((it,i)=>{it.uid='cave:'+record.id+':'+i;});
@@ -226,7 +231,7 @@ export class OpushkaCaveLoot {
         const net=this.api.net();
         if (m.t==='oploot-ask' && net?.isHost) {
             const r=this.records.get(m.id);
-            if (r) this.open(r,this.api.remote(m.from));
+            if (r) this.open(r,this.api.remote(m.from),this.api.inspiriusLoot?.(m.from)===true);
         } else if (m.t==='oploot-gem' && net?.isHost) {
             const c=this.clusters.get(m.id), pos=this.api.remote(m.from);
             if(c&&pos&&!this.taken.has(m.id)&&c.point.distanceToSquared(pos)<2.25**2

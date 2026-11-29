@@ -15,6 +15,7 @@ import { axisPresetPhase, axisSun } from '../../special/opushka-axis.js';
 import { OpushkaPilbidrio } from '../../special/opushka-pilbidrio.js';
 import { OpushkaReperio } from '../../special/opushka-reperio.js';
 import { OpushkaNihilis } from '../../special/opushka-nihilis.js';
+import { OpushkaInspirius } from '../../special/opushka-inspirius.js';
 
 const landscape = {
     groundH: () => -5,
@@ -480,4 +481,16 @@ test('Nihilis identifies both the host caster and a guest caster relayed by the 
     hostSpell.message({ ...packets[0], from: guestId }, host);
     guestSpell.message(packets[1], { isClient: true });
     assert.deepEqual(casts, ['H', guestId]);
+});
+
+test('a joining Opushka guest applies the Inspirius blast once even without the orb', () => {
+    const spell = new OpushkaInspirius({ api: {} });
+    const blasts = [], net = { isClient: true };
+    spell.explode = (point, by) => blasts.push([point.toArray(), by]);
+    const message = { t: 'opinspirius', mode: 'boom', by: 'guest-a', id: 4, p: [10, 5, 7] };
+    spell.receive({ ...message, from: 'guest-a' }, net);
+    assert.deepEqual(blasts, []);
+    spell.receive({ ...message, from: 'H' }, net);
+    spell.receive({ ...message, from: 'H' }, net);
+    assert.deepEqual(blasts, [[[10, 5, 7], 'guest-a']]);
 });

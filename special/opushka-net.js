@@ -20,6 +20,7 @@
  */
 import { Network } from '../src/net/Network.js';
 import { clampDark } from '../src/game/DarkMagic.js';
+import { INSP } from '../src/game/Inspirius.js';
 import { attachBeltWand } from './opushka-inventory.js';
 import { limpPose } from './opushka-ragdoll.js';
 
@@ -74,6 +75,7 @@ export class OpushkaNet {
             this.spells?.helios?.sync(id,net);
             this.spells?.axis?.sync(id,net);
             this.spells?.pilbidrio?.sync(id,net);
+            this.spells?.inspirius?.sync(id,net);
         });
         net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
@@ -180,7 +182,8 @@ export class OpushkaNet {
         const appearance = look ? [look.skin, look.hairColor, look.topColor, look.hair, look.face] : undefined;
         const dark=this.spells?.dark;
         return { t: 'p', appearance, s: [r2(P.pos.x), r2(P.pos.y), r2(P.pos.z), r3(P.faceYaw), r3(P.yaw), r3(P.pitch), r2(P.vel.x), r2(P.vel.z), r2(P.vy), fl, r2(P.landT || 0), this.spells?.stateBits() || 0], a: [arm('L'), arm('R')], c: curl, limp:limpPose(rig,P.pos), lf:this.spells?.followPose(), wb:this.spells?.waterball?.pose(), ft:P.magicTilt ? r2(P.magicTilt) : undefined,
-            dark:dark?.level?[dark.level,dark.skin]:undefined };
+            dark:dark?.level?[dark.level,dark.skin]:undefined,
+            inspiriusLoot:this.spells?.maxMana>=INSP.SCROLL_MANA||undefined };
     }
 
     _pigs() {
@@ -319,6 +322,7 @@ export class OpushkaNet {
         if(net.isClient&&m.from==='H'&&m.t==='opwhirl'){this.spells?.whirl?.receive(m);return;}
         if (net.isClient && m.from === 'H' && m.t === 'opclash') { this.spells?.netClash(m); return; }
         if(m.t==='opnihilis'){this.spells?.nihilis?.message(m,net);return;}
+        if(m.t==='opinspirius'){this.spells?.inspirius?.receive(m,net);return;}
         if(m.t==='oppower'){this.spells?.powerReturn?.message(m,net);return;}
         if(m.t==='opdie'){this.spells?.die?.message(m,net);return;}
         if(m.t==='oppilbidrio'){this.spells?.pilbidrio?.message(m,net);return;}
@@ -364,6 +368,7 @@ export class OpushkaNet {
         T.vyWas = T.vy;
         T.x = s[0]; T.y = s[1]; T.z = s[2]; T.fy = s[3]; T.yaw = s[4]; T.pitch = s[5]; T.vx = s[6]; T.vz = s[7]; T.vy = s[8];
         R.st = s[11] | 0; R.dead = !!(R.st & 8);
+        R.inspiriusLoot=m.inspiriusLoot===true&&!R.dead;
         const dark=Array.isArray(m.dark)&&m.dark.length===2&&m.dark.every(Number.isFinite)&&!R.dead?m.dark:null;
         if(dark){
             R.dark??={level:0,skin:0};
