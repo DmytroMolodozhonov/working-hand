@@ -1264,10 +1264,10 @@ export class OpushkaVillage {
             .filter(at=>at.distanceToSquared(center)<(radius+8)**2).slice(0,400);
     }
 
-    ruinRing(center, inner, outer, range, caster, ragged=false) {
+    ruinRing(center, inner, outer, range, caster, ragged=false, breakIron=false) {
         const affected=new Set();
         for(const part of this.candidates(center.x-outer,center.x+outer,center.z-outer,center.z+outer)){
-            if(part.broken||part.ironGuard)continue;
+            if(part.broken||part.ironGuard&&!breakIron)continue;
             const at=part.bounds.getCenter(new V3());
             const distance=Math.hypot(at.x-center.x,at.z-center.z);
             if(distance<inner||distance>=outer||Math.abs(at.y-center.y)>18||
@@ -1280,7 +1280,7 @@ export class OpushkaVillage {
         }
         for(const id of affected){
             const parts=this.byHome.get(id)||[];
-            for(const part of parts)if(!part.broken&&part.supports&&!part.ironGuard&&this.unsupported(part))this.queueCollapse(part,center);
+            for(const part of parts)if(!part.broken&&part.supports&&(!part.ironGuard||breakIron)&&this.unsupported(part))this.queueCollapse(part,center);
             const home=this.homes.find(h=>h.id===id);
             if(home)home.ruined=!parts.some(part=>part.roof&&!part.broken);
         }
@@ -1810,8 +1810,8 @@ export class OpushkaSettlements {
         return this.active.flatMap(town=>town.ruinSamples(p,radius)).slice(0,400);
     }
 
-    ruinRing(p,inner,outer,range,caster,ragged=false) {
-        for(const town of this.active)town.ruinRing(p,inner,outer,range,caster,ragged);
+    ruinRing(p,inner,outer,range,caster,ragged=false,breakIron=false) {
+        for(const town of this.active)town.ruinRing(p,inner,outer,range,caster,ragged,breakIron);
     }
 
     update(dt,p) {

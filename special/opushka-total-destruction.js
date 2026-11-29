@@ -3,6 +3,7 @@ import { TotalDestruction, TOTAL } from '../src/game/TotalDestruction.js';
 import { blastDamage } from '../src/game/Damage.js';
 import { BLOCK } from '../src/world/Terrain.js';
 
+const parameters = name => name===TOTAL.MAXIMA.NAME?TOTAL.MAXIMA:TOTAL;
 const vector = value => Array.isArray(value)&&value.length===3&&value.every(Number.isFinite);
 
 export class OpushkaTotalDestruction {
@@ -29,15 +30,16 @@ export class OpushkaTotalDestruction {
     cast(name) {
         const S=this.spells, net=this.api.net(), player=this.api.player();
         if(this.pending||this.list.some(d=>d.by===S._myId()&&!d.collapsed))return;
-        if(!S.noHarm&&S.maxMana<TOTAL.MIN_MAX_MANA){this.api.hud('Нужно ячеек маны: '+TOTAL.MIN_MAX_MANA);return;}
-        if(!S.noHarm&&S.mana<TOTAL.COST){this.api.hud('Не хватает маны');return;}
+        const form=parameters(name);
+        if(!S.noHarm&&S.maxMana<form.MIN_MAX_MANA){this.api.hud('Нужно ячеек маны: '+form.MIN_MAX_MANA);return;}
+        if(!S.noHarm&&S.mana<form.COST){this.api.hud('Не хватает маны');return;}
         const hand=[this.api.wandHand?.()||'R','L','R'].find(side=>this.api.armRaised?.(side));
         const aim=!this.api.armsLive()?S.aim(false):hand&&S.waterGrip(hand);
         if(!aim){this.api.hud('Поднимите руку и направьте на место обрушения');return;}
         const origin=aim.o||aim.p, direction=aim.d, end=origin.clone().addScaledVector(direction,TOTAL.RANGE);
         const impact=S._worldHit(origin,end,0);
         if(!impact){this.api.hud('Направьте руку на землю или строение');return;}
-        const cost=S.noHarm?0:TOTAL.COST;
+        const cost=S.noHarm?0:form.COST;
         const data={id:++S._seq,name,by:S._myId(),p:impact.p.toArray()};
         S.mana-=cost;
         if(net?.isClient){
@@ -54,9 +56,10 @@ export class OpushkaTotalDestruction {
         const key=data.by+':'+data.id;
         if(this.casts.has(key))return;
         this.casts.set(key,performance.now());
-        const p=new Vector3(...data.p), R=TOTAL.RADIUS, shake=TOTAL.SHAKE;
+        const form=parameters(data.name);
+        const p=new Vector3(...data.p), R=form.RADIUS, shake=form.SHAKE;
         const sample=this.api.village?.()?.ruinSamples(p,R).map(v=>[v.x,v.y+1,v.z,BLOCK.STONE])||[];
-        this.list.push({p,R,shake,by:data.by,id:data.id,name:data.name,sample,t:0,collapsed:false});
+        this.list.push({p,R,shake,by:data.by,id:data.id,name:data.name,sample,harm:form.HARM??1,t:0,collapsed:false});
         this.spells.sound('rumble',p,.9);
         if(data.by===this.spells._myId()){
             this.pending=null;
@@ -101,7 +104,7 @@ export class OpushkaTotalDestruction {
     collapse(d) {
         const S=this.spells,p=d.p,R=d.R,api=this.api;
         d.collapsed=true;
-        api.village?.()?.ruinRing(p,0,R*1.18,R,d.by,true);
+        api.village?.()?.ruinRing(p,0,R*1.18,R,d.by,true,d.harm>1);
         api.totalTerrain(p,R,d.by);
         S.sound('boomMax',p,1.1);
         const distance=Math.hypot(api.player().pos.x-p.x,api.player().pos.z-p.z);
@@ -113,8 +116,8 @@ export class OpushkaTotalDestruction {
             if(dist>=reach||Math.abs(target.c.y-p.y)>30)continue;
             if(dist>0)dir.multiplyScalar(1/dist);
             else dir.set(1,0,0);
-            const k=1-dist/reach,push=3+6*k,up=3+5*k;
-            let hp=blastDamage(dist,R,TOTAL.POWER);
+            const k=1-dist/reach,push=3+6*k,up=(3+5*k)*Math.sqrt(d.harm);
+            let hp=blastDamage(dist,R,TOTAL.POWER*d.harm);
             const owner=target.kind==='me'?S._myId():target.id;
             const shield=S.shields.find(s=>s.by===owner&&!s.dead);
             if(shield)hp*=shield.sphere?.25:.5;
@@ -122,13 +125,13 @@ export class OpushkaTotalDestruction {
             if(target.kind==='me'){
                 const by=d.by===owner?null:d.by;
                 if(api.player().flying)S._damage(hp,by);
-                else S.hurtMe(d.name,dir,by,{hp,push,up,stun:3});
+                else S.hurtMe(d.name,dir,by,{hp,push,up,stun:3*d.harm});
             }else if(target.kind==='resident'){
-                api.village().hit(target.npc,hp,dir,d.by,{push,up,stun:3});
+                api.village().hit(target.npc,hp,dir,d.by,{push,up,stun:3*d.harm});
             }else if(target.kind==='pig'){
                 const pig=target.pg;
                 pig.vel.addScaledVector(dir,push).setY(up);
-                pig.ko=3;
+                pig.ko=3*d.harm;
                 pig.state='ko';
                 pig.hp=(pig.hp??20)-hp;
                 if(pig.hp<=0){pig.dead=true;pig.deadAt=performance.now();pig.ko=1e9;}
