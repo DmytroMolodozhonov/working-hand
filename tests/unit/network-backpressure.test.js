@@ -24,6 +24,23 @@ test('a slow link keeps only the latest poses and gives every spell priority ove
     } finally { conn._outbox?.dispose(); }
 });
 
+test('the serpent sends bites and stops in order while replacing its old poses', () => {
+    const { net, conn, sent, drain } = link();
+    try {
+        const a = { t: 'opserpent', from: 'H', by: 'a' };
+        const b = { ...a, by: 'b' };
+        net._sendConn(conn, { ...a, pose: [1] });
+        net._sendConn(conn, { ...b, pose: [1] });
+        net._sendConn(conn, { ...a, pose: [2], bite: ['v', 'npc', 'bite'] });
+        net._sendConn(conn, { ...a, pose: [3] });
+        net._sendConn(conn, { ...b, pose: [2] });
+        net._sendConn(conn, { ...a, pose: null });
+        drain();
+        assert.deepEqual(sent.map(m => [m.by, m.pose]), [['a', [2]], ['a', null], ['b', [2]]]);
+        assert.deepEqual(sent[0].bite, ['v', 'npc', 'bite']);
+    } finally { conn._outbox?.dispose(); }
+});
+
 test('throttled large messages preserve their complete piece order and causal event order', () => {
     const { net, conn, sent } = link(), receiver = new Network(), incoming = [];
     // Reassembly belongs to one connection, including all its pieces.

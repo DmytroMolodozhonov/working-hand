@@ -6,6 +6,7 @@ import { elementK } from '../src/game/HeroElement.js';
 import { addDark } from '../src/game/DarkMagic.js';
 import { HELL, HellLedger, hellKill } from '../src/game/HellKills.js';
 import { BURN } from '../src/game/Burning.js';
+import { serpentDrainK } from '../src/game/FireSerpentRules.js';
 
 const name=L.NAME, tau=Math.PI*2, up=new Vector3(0,1,0);
 const vector=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);
@@ -28,6 +29,12 @@ export class OpushkaFireVortex {
     }
 
     get mine() { return this.runs.get(this.spells._myId())||this.local; }
+
+    serpentSource() {
+        if(this.mine?.spell!==H.NAME)return null;
+        const fire=this.runs.get(this.spells._myId())||this.views.get(this.spells._myId());
+        return fire&&{c:fire.center,k:fire.mix,d:fire.aim?.d||this.grip()?.d||new Vector3(0,0,1)};
+    }
 
     grip() {
         const {spells:S,api}=this;
@@ -235,6 +242,7 @@ export class OpushkaFireVortex {
             const c=this.contact(f,target,residual);
             if(!c)continue;
             const who=target.kind==='me'?me:target.id;
+            if(f.skipOwner&&who===by)continue;
             const shield=S._shieldHit(c.from,target.c,by,true,false,sh=>sh.by===who);
             const damage=(full?1:L.DMG)*(c.inside?H.CREATURE_DMG:H.HEAT_DMG*c.heat)*(shield?H.SHIELD:1)*
                 (residual?leftStrength(this.clock-f.at):1);
@@ -336,7 +344,7 @@ export class OpushkaFireVortex {
         if(this.pending&&(!net?.isClient||this.clock>this.pending.until))this.refund();
         const run=this.mine;
         if(run){
-            const aim=this.grip(),drain=S.noHarm?0:hellfireDrain(dt)*(run.spell===name?L.DRAIN:1)*run.k;
+            const aim=this.grip(),drain=S.noHarm?0:hellfireDrain(dt)*(run.spell===name?L.DRAIN:serpentDrainK(S.fireSerpent?.alive))*run.k;
             if(S.me.dead||S.me.stun>0||S.me.frozen>0||!aim||!S.noHarm&&S.mana<=drain){
                 if(!S.noHarm&&S.mana<=drain)S.mana=0;
                 this.stop();

@@ -64,6 +64,7 @@ import { OpushkaAirVortex } from './opushka-air-vortex.js';
 import { OpushkaFireVortex } from './opushka-fire-vortex.js';
 import { OpushkaIceShards } from './opushka-ice-shards.js';
 import { OpushkaWaterVortex } from './opushka-water-vortex.js';
+import { OpushkaFireSerpent } from './opushka-fire-serpent.js';
 import { OpushkaGroundVortex } from './opushka-ground-vortex.js';
 import { OpushkaSnowman } from './opushka-snowman.js';
 import { SoundManager } from '../src/audio/SoundManager.js';
@@ -186,6 +187,7 @@ export const SPELLS = {
     IceShards: {ru:'Shards',kind:'iceShards'},
     FireVortex: {ru:'Fire Vortex',kind:'fireVortex'},
     Hellfire: {ru:'Let the Hellfire Come',kind:'fireVortex'},
+    FireSerpent: {ru:'Serpent',kind:'context'},
     ShardDuel: {ru:'Осколок льда',kind:'bolt',color:0xa9dcff,core:0xffffff,speed:26,size:.055,hp:DAMAGE.ShardDuel,push:3,toss:1,duelReach:true},
     GroundShield: {ru:'Shield',kind:'earthVortex'},
     Attack: {ru:'Атак',kind:'context'},
@@ -316,6 +318,7 @@ export class OpushkaSpells {
         this.waterVortex=new OpushkaWaterVortex(this);
         this.iceShards=new OpushkaIceShards(this);
         this.fireVortex=new OpushkaFireVortex(this);
+        this.fireSerpent=new OpushkaFireSerpent(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -419,7 +422,7 @@ export class OpushkaSpells {
         if(spoken==='GroundShield'&&final&&!this.imperius?.busy&&this.massLevitation?.shield())return;
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -546,6 +549,11 @@ export class OpushkaSpells {
             else this.fireVortex.cast(name);
             return;
         }
+        if(name==='FireSerpent'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите Hellfire со свитка');
+            else if(this.fireSerpent.cast())this._succeeded(name);
+            return;
+        }
         if(name==='GroundShield'&&(this.groundVortex?.command('shield')||this.massLevitation?.shield()))return;
         if(this.groundVortex?.mine&&!mayCast('GroundVortex',name,{element:this.api.element?.()})){
             this.api.hud('Сначала отпустите вихрь земли командой «Стоп»');
@@ -569,7 +577,7 @@ export class OpushkaSpells {
         if(name==='Attack'){
             if(this.sunRay?.charged)this.sunRay.attack(true);
             else if(this.whirl?.mine)this.whirl.attack();
-            else if(this.iceShards?.command('attack')||this.waterVortex?.command('attack')||this.groundVortex?.command('attack')||this.massLevitation?.attack())return;
+            else if(this.fireSerpent?.attack(true)||this.iceShards?.command('attack')||this.waterVortex?.command('attack')||this.groundVortex?.command('attack')||this.massLevitation?.attack())return;
             else{
                 const living=this.alive?.attack(), followers=this.brainrot?.attack();
                 if(!living&&!followers)this.api.hud('Подготовьте заклинание, затем скажите «Атак»');
@@ -1509,6 +1517,7 @@ export class OpushkaSpells {
 
     extinguishWhere(hit,fireDuration=0) {
         let affected=this.fireVortex?.douse(hit,fireDuration)||false;
+        if((this.fireSerpent?.mine||this.fireSerpent?.remote.size)&&this.fireSerpent.douse(hit,fireDuration))affected=true;
         for(let i=this.campfires.length-1;i>=0;i--){
             const fire=this.campfires[i];
             if(hit(fire.flame.getWorldPosition(_w))){this._removeFire(fire);affected=true;}
@@ -1986,6 +1995,7 @@ export class OpushkaSpells {
         const hadGroundVortex=this.groundVortex?.update(dt);
         const hadShards=this.iceShards?.update(dt);
         const hadFireVortex=this.fireVortex?.update(dt);
+        this.fireSerpent?.update(dt);
         const hadWaterVortex=this.waterVortex?.update(dt);
         this.pilbidrio?.ageBodies(dt);
         this.drawdown?.update(dt);
@@ -2165,6 +2175,8 @@ export class OpushkaSpells {
             const tt = t.h ? segCapsule(a, b.p, t.base, t.r + S.size, t.h) : segSphere(a, b.p, t.c, t.r + S.size);
             if (tt !== null && tt < ht) { ht = tt; hit = t; }
         }
+        const serpent=this.fireSerpent?.trace(a,b.p,b,segSphere);
+        if(serpent&&serpent.t<ht){ht=serpent.t;hit={serpent:serpent.s};}
         const world = this._worldHit(a, b.p, S.size, S.kind === 'orb'||dissolves||precise&&!nihilis);
         if(b.name==='Pilbidrio'){
             const stop=this._looseBoltHit(a,b.p,S.size,Math.min(ht,world?.t??2,sh?.t??2));
@@ -2192,6 +2204,13 @@ export class OpushkaSpells {
         const endAt = Math.min(world?.t ?? 1, ht);
         if (S.kind === 'bolt' && b.name!=='ShardDuel' && this._tryClash(b, a, a.clone().lerp(b.p, endAt))) return;
         if (world && world.t < ht) { this._onWorld(b, world); return; }
+        if(hit?.serpent){
+            const point=a.clone().lerp(b.p,ht);
+            this.fireSerpent.boltHit(hit.serpent,b.name,b.by,!!S.gods);
+            if(S.kind==='orb'&&!S.incendiary)this._explode(b,point);
+            else{b.p.copy(point);this._fizzle(b);}
+            return;
+        }
         if (hit) { this._onBody(b, a.clone().lerp(b.p, ht), hit); return; }
         if (spent||b.reach==null&&b.age>(S.life||2.5)) { if (S.kind==='orb'&&!S.incendiary) this._explode(b,b.p.clone()); else this._fizzle(b); }
     }
@@ -2909,13 +2928,14 @@ export class OpushkaSpells {
             }
             if((fire.tick-=dt)>0)continue;
             fire.tick+=BURN.TICK;
-            if(target.kind==='me')this._damage(BURN.DMG,by,null,1,fire.spell);
+            const damage=BURN.DMG*(fire.damageScale??1);
+            if(target.kind==='me')this._damage(damage,by,null,1,fire.spell);
             else if(target.npc){
-                this.api.village().hit(subject,BURN.DMG,new V3(),by);
+                this.api.village().hit(subject,damage,new V3(),by);
                 if(subject.dead&&fire.spell==='Hellfire')this.fireVortex.credit(by,'v',subject.id);
             }
             else if(target.pg){
-                subject.hp=(subject.hp??PIG_HP)-BURN.DMG;
+                subject.hp=(subject.hp??PIG_HP)-damage;
                 if(subject.hp<=0){subject.dead=true;subject.ko=1e9;subject.state='ko';subject.deadAt=performance.now();}
             }
         }
@@ -3050,6 +3070,7 @@ export class OpushkaSpells {
         if(hp>0){
             this.brainrot?.defend(this._myId(),by);
             this.alive?.defend(this._myId(),by);
+            this.fireSerpent?.masterHurt(by);
             this.imperius?.release(this._myId(), 'hurt');
         }
         me.hp = Math.max(0, me.hp - hp);
@@ -3122,7 +3143,7 @@ export class OpushkaSpells {
         if (!me.dead && me.stun <= 0) this.api.recover?.(P);
         me.fall = rig?.limp ? 1 : 0;
         root.rotation.x = 0;
-        this.api.setLocked(me.dead > 0 || me.stun > 0 || me.frozen > 0 || !!rig?.limp || !!this.waterVortex?.bubbles.trap());
+        this.api.setLocked(me.dead > 0 || me.stun > 0 || me.frozen > 0 || !!rig?.limp || !!this.fireSerpent?.holding || !!this.waterVortex?.bubbles.trap());
         if (me.dead) {
             me.dead -= dt;
             if (me.dead <= 0) { // up again at the meadow
