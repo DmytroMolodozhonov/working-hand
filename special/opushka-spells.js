@@ -180,6 +180,7 @@ export const SPELLS = {
     Snowman: {ru:'Snowman',kind:'snowman'},
     GroundVortex: {ru:'Ground Vortex',kind:'earthVortex'},
     WaterVortex: {ru:'Water Vortex',kind:'waterVortex'},
+    VortexBubble: {ru:'Bubble',kind:'vortexBubble'},
     GroundShield: {ru:'Shield',kind:'earthVortex'},
     Attack: {ru:'Атак',kind:'context'},
     Invisibility: {ru:'Invisibility',kind:'utility'},
@@ -409,7 +410,7 @@ export class OpushkaSpells {
         if(spoken==='GroundShield'&&final&&!this.imperius?.busy&&this.massLevitation?.shield())return;
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -492,9 +493,11 @@ export class OpushkaSpells {
 
     /** I cast (voice or key). */
     cast(name,boost=false) {
-        const S = SPELLS[name];
+        const S = SPELLS[name],bubbles=this.waterVortex?.bubbles;
+        const trap=bubbles?.trap(),escape=trap?.phase==='ice'?name==='FireMaxima':trap?.phase==='liquid'&&name==='ProtectionMaxima';
+        if(trap?.phase==='ice'&&!escape){this.api.hud('Пузырь замёрз. Используйте Fire Maxima');return;}
         const water=S?.kind==='waterball'||this.waterball?.state&&(name==='Maxima'||name==='Ice');
-        if ((!S&&!water) || S?.kind==='hit' || this.me.dead || this.me.stun > 0&&!['Stand','Stop'].includes(name) || this.me.frozen > 0&&name!=='FireMaxima') {
+        if ((!S&&!water) || S?.kind==='hit' || this.me.dead || this.me.stun > 0&&!['Stand','Stop'].includes(name)&&!escape || this.me.frozen > 0&&name!=='FireMaxima') {
             if (S && !this.me.dead) this.api.hud(this.me.frozen > 0 ? '❄️ Во льду не поколдуешь' : '💫 Вы оглушены');
             return;
         }
@@ -520,6 +523,9 @@ export class OpushkaSpells {
             else this.godsShield.cast(name);
             return;
         }
+        if((name==='AirBubble'||name==='AirBubbleMaxima'||name==='VortexBubble')&&bubbles?.say('bubble'))return;
+        if(name==='VortexBubble'){this.api.hud('Сначала поднимите воду заклинанием Water Vortex');return;}
+        if(name==='Ice'&&bubbles?.say('freeze'))return;
         if(name==='GroundShield'&&(this.groundVortex?.command('shield')||this.massLevitation?.shield()))return;
         if(this.groundVortex?.mine&&!mayCast('GroundVortex',name,{element:this.api.element?.()})){
             this.api.hud('Сначала отпустите вихрь земли командой «Стоп»');
@@ -713,7 +719,7 @@ export class OpushkaSpells {
         if(name==='Caligo'){this.castCaligo(cost);return;}
         if(S.kind==='vacuum'&&this.douseSprays.has(this._myId()))return;
         let { o, d } = this.aim(name!=='WindMaxima'&&!S.lift&&!['gather','utility','light','impulse','vacuum','earthVeil'].includes(S.kind));
-        if(S.kind==='fireFlower'&&this.me.frozen>0){o=this.api.player().pos.clone().add(new V3(0,.9,0));d=new V3();}
+        if(S.kind==='fireFlower'&&(this.me.frozen>0||trap?.phase==='ice')){o=this.api.player().pos.clone().add(new V3(0,.9,0));d=new V3();}
         if(S.kind==='earthVeil'){
             const hit=this._worldHit(o,o.clone().addScaledVector(d,13.2),0,true);
             if(hit?.kind!=='ground'||hit.n.y<.54){this.api.hud('Направьте палочку на землю');return;}
@@ -1131,6 +1137,7 @@ export class OpushkaSpells {
             this.airVortex?.stop();
             this.groundVortex?.command('stop');
             this.waterVortex?.command('stop');
+            this.waterVortex?.bubbles.say('stop');
             this.godsShield?.stop();
             this.helios?.stop();
             this.sunRay?.cancel();
@@ -1501,7 +1508,7 @@ export class OpushkaSpells {
 
     castResident(npc, target, name) {
         name=ALIAS[name]||name;
-        if(name==='Kidarius'||name==='Die'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','stitching','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn','nihilis','inspirius','rescue','seeSteam','brainrot','imperius','sectura','alive','massLift','hover','snowman','earthVortex','waterVortex'].includes(SPELLS[name].kind))return false;
+        if(name==='Kidarius'||name==='Die'||!SPELLS[name]||SPELLS[name].gods||['context','wallrise','stitching','quake','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn','nihilis','inspirius','rescue','seeSteam','brainrot','imperius','sectura','alive','massLift','hover','snowman','earthVortex','waterVortex','vortexBubble'].includes(SPELLS[name].kind))return false;
         const wand = npc.rig.fingers?.[npc.rig.activeHand]?.wand;
         if (!wand?.visible) return false;
         const origin = wand.localToWorld(new V3(0, wand.userData.tipY || 0.62, 0));
@@ -1515,7 +1522,7 @@ export class OpushkaSpells {
 
     /** Somebody else's cast came over the net: the same charge here (it hurts whoever it reaches on his own computer). */
     netCast(m) {
-        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','stitching','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn','nihilis','inspirius','rescue','seeSteam','brainrot','imperius','sectura','alive','massLift','hover','snowman','earthVortex','waterVortex'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
+        if (!SPELLS[m.n] || SPELLS[m.n].gods || ['gather','hit','utility','light','waterball','darkFog','context','quake','wallrise','stitching','airBubble','wave','flight','storm','lightning','thunder','circle','totalRuin','sunRay','helios','axis','reperio','powerReturn','nihilis','inspirius','rescue','seeSteam','brainrot','imperius','sectura','alive','massLift','hover','snowman','earthVortex','waterVortex','vortexBubble'].includes(SPELLS[m.n].kind) || !Array.isArray(m.o) || !Array.isArray(m.d)) return;
         const o = new V3(...m.o), d = new V3(...m.d).normalize();
         if (![o.x, o.y, o.z, d.x, d.y, d.z].every(Number.isFinite)) return;
         if((SPELLS[m.n].kind==='overgrown'||m.n==='Kidarius'||m.n==='Electrum'||m.n==='Pilbidrio'||m.n==='Die'||m.n==='NihilisDuel')&&this.api.net()?.isHost){
@@ -1745,6 +1752,10 @@ export class OpushkaSpells {
                 const entry=target.h?segCapsule(o,end,target.base,target.r,target.h):segSphere(o,end,target.c,target.r);
                 if(entry!==null&&entry<t)t=entry;
             }
+            for(const ball of this.waterVortex?.bubbles.iceBodies()||[]){
+                const entry=segSphere(o,end,ball.position,ball.r);
+                if(entry!==null&&entry<t)t=entry;
+            }
             for(const {pos,radius} of this.waterball?.iceBodies()||[]){
                 const entry=segSphere(o,end,pos,radius);
                 if(entry!==null&&entry<t)t=entry;
@@ -1794,6 +1805,9 @@ export class OpushkaSpells {
         if(f.water){this.waterballSplash(p,radius,false);f.done=true;return;}
         this.flash(p,0xffa33d,4,.42);
         this.waterball?.melt(p,radius,FIRE_MAXIMA.MELT_TIME);
+        const bubbles=this.waterVortex?.bubbles;
+        const selfMelt=f.self&&bubbles?.trap(f.by)?.phase==='ice';
+        bubbles?.meltWithin(p,radius);
         if(f.mine)this._succeeded('FireMaxima');
         if(f.self&&f.by===me){
             this.me.frozen=Math.min(this.me.frozen,FIRE_MAXIMA.MELT_TIME);
@@ -1813,7 +1827,7 @@ export class OpushkaSpells {
         }
         const floor=this.api.liftFloor?.(p.x,p.z,p.y)??this.api.groundH(p.x,p.z);
         this.snowman?.burst(p,radius,'FireMaxima',FIRE_MAXIMA.CREATURE_DMG);
-        if(p.y-floor<2.1&&!this.api.waterAt(p.x,p.z))this.igniteSpot(new V3(p.x,floor,p.z),3.6,true,f.by);
+        if(!selfMelt&&p.y-floor<2.1&&!this.api.waterAt(p.x,p.z))this.igniteSpot(new V3(p.x,floor,p.z),3.6,true,f.by);
     }
 
     stepEarthVeils(dt) {
@@ -3075,7 +3089,7 @@ export class OpushkaSpells {
         if (!me.dead && me.stun <= 0) this.api.recover?.(P);
         me.fall = rig?.limp ? 1 : 0;
         root.rotation.x = 0;
-        this.api.setLocked(me.dead > 0 || me.stun > 0 || me.frozen > 0 || !!rig?.limp);
+        this.api.setLocked(me.dead > 0 || me.stun > 0 || me.frozen > 0 || !!rig?.limp || !!this.waterVortex?.bubbles.trap());
         if (me.dead) {
             me.dead -= dt;
             if (me.dead <= 0) { // up again at the meadow

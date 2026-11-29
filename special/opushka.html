@@ -1829,7 +1829,10 @@ function updatePlayer(dt){
     target.x+=dx*0.52;target.z+=dz*0.52;
   }
   if(player.landT>0.1)target.multiplyScalar(0.4);
-  if(charRig?.limp){
+  if(spells.waterVortex?.bubbles.holdPlayer(player,dt)){
+    joy.jump=false;
+    wingFlight?.land();
+  }else if(charRig?.limp){
     spells.airVortex?.stop('hurt');
     spells.featherfall=false;spells.waterWalk=null;player.fallTop=null;
     spells.flySpell?.flight.reset();player.magicTilt=0;player.magicMoving=false;

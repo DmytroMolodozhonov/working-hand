@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { OpushkaVortexBubble } from './opushka-vortex-bubble.js';
 import { WaterFlow, WaterSpray } from '../src/fx/WaterFlow.js';
 import { elementK, resistsWaterPush } from '../src/game/HeroElement.js';
 import { VORTEX, SwingMeter, drainRate, flightSpeed, layerRadius, layersOf, pushOf, turnWater } from '../src/game/WaterVortex.js';
@@ -32,6 +33,7 @@ export class OpushkaWaterVortex {
         this.nextSend = 0;
         this.flow = new WaterFlow(this.api.scene,{maxVerts:16000,radial:8});
         this.spray = new WaterSpray(this.api.scene,640);
+        this.bubbles=new OpushkaVortexBubble(this);
     }
 
     get mine() { return this.runs.get(this.spells._myId()) || this.local; }
@@ -165,7 +167,7 @@ export class OpushkaWaterVortex {
             }
         }
         const shot={key,by:run.by,id:run.id,p,d,aim,handDir:d.clone(),source:origin,at:this.clock,
-            volume:run.volume,remaining:run.volume,distance:0,bend:0,phase:'fly',angle:run.angle,factor:run.factor};
+            volume:run.volume,remaining:run.volume,distance:0,bend:0,phase:'fly',angle:run.angle,factor:run.factor,bubble:!!run.bubble};
         this.shots.set(key,shot);
         this.runs.delete(run.by);
         if(run.by!==S._myId())this.sendTo(run.by,{mode:'launched',id:run.id});
@@ -261,6 +263,7 @@ export class OpushkaWaterVortex {
             victim.pg.ko=Math.max(victim.pg.ko||0,force.knock?2.5:.8);
             victim.pg.state='ko';
         }else if(victim.snowman)S.snowman.hit(victim.snowman,name,0,dir.multiplyScalar(force.speed).setY(3));
+        if(shot.bubble)this.bubbles.create(shot);
     }
 
     pushMe(dir,force,by) {
@@ -281,7 +284,10 @@ export class OpushkaWaterVortex {
 
     endShot(shot,why) {
         this.shots.delete(shot.key);
-        if(why!=='shield')this.recent.set(shot.by,{...shot,until:this.clock+VORTEX.BUBBLE_LATE});
+        if(why!=='shield'&&!shot.bubbled){
+            if(shot.bubble)this.bubbles.create(shot);
+            else this.recent.set(shot.by,{...shot,until:this.clock+VORTEX.BUBBLE_LATE});
+        }
         this.effect(shot.p,shot.volume,'fall');
         if(shot.by!==this.spells._myId())this.sendTo(shot.by,{mode:'ended',id:shot.id});
         this.report();
@@ -300,7 +306,8 @@ export class OpushkaWaterVortex {
         if(this.pending&&(!net?.isClient||this.clock>this.pending.until))this.refund();
         const active=this.mine;
         const flyingLocal=net?.isClient?this.localShot:[...this.shots.values()].find(f=>f.by===me);
-        const concentrating=!!active||(flyingLocal?.remaining??0)>.05;
+        const holdingBubble=this.bubbles.mine();
+        const concentrating=!!active||(flyingLocal?.remaining??0)>.05||!!holdingBubble;
         const aim=(active||flyingLocal)&&this.grip();
         if(active&&(!aim||S.me.dead||S.me.stun>0||S.me.frozen>0||api.rig()?.limp))this.command('stop');
         else if(aim&&net?.isClient&&this.clock>=(this.nextAim??0)){
@@ -311,10 +318,11 @@ export class OpushkaWaterVortex {
             if(flyingLocal)flyingLocal.handDir.copy(aim.d);
         }
         if(concentrating&&!S.noHarm){
-            const factor=(active||flyingLocal).factor;
+            const factor=(active||flyingLocal)?.factor??elementK(api.element(),name);
             S.mana=Math.max(0,S.mana-dt*VORTEX.MANA_DRAIN*factor);
             if(S.mana===0){
                 this.command('stop');
+                if(holdingBubble)this.bubbles.say('stop');
                 if(flyingLocal){
                     if(net?.isClient)net.send({t:'opwatervortex',mode:'drained',id:flyingLocal.id});
                     else this.drainFlight(flyingLocal);
@@ -330,6 +338,7 @@ export class OpushkaWaterVortex {
             if((this.runs.size||this.shots.size)&&this.clock>=this.nextSend)this.report();
         }
         for(const [by,entry] of this.recent)if(entry.until<=this.clock)this.recent.delete(by);
+        this.bubbles.update(dt);
         this.draw(dt,net?.isClient);
         return concentrating;
     }
@@ -383,6 +392,7 @@ export class OpushkaWaterVortex {
                     {lift:.12,strands:2,speed:14,foam:.35,wave:.12});
             }
         }
+        for(const b of this.bubbles.balls.values())this.bubbles.render(b,dt);
         flow.end();
         this.spray.update(dt,api.camera);
     }
@@ -394,8 +404,9 @@ export class OpushkaWaterVortex {
         }));
         for(const s of this.shots.values())entries.push({by:s.by,id:s.id,phase:s.phase,
             p:pack(s.p),d:s.d.toArray(),source:pack(s.source),volume:prec(s.volume),remaining:prec(s.remaining),
-            distance:prec(s.distance),angle:prec(s.angle)});
-        return {t:'opwatervortex',from:'H',mode:'view',entries};
+            distance:prec(s.distance),angle:prec(s.angle),bubbled:!!s.bubbled});
+        const late=[...this.recent].map(([by,s])=>[by,prec(Math.max(0,s.until-this.clock))]);
+        return {t:'opwatervortex',from:'H',mode:'view',entries,late};
     }
 
     report() {
@@ -453,7 +464,14 @@ export class OpushkaWaterVortex {
             return;
         }
         if(!net.isClient||m.from!=='H')return;
-        if(m.mode==='view')this.see(m.entries);
+        if(m.mode==='view'){
+            this.see(m.entries);
+            this.bubbles.remoteLate.clear();
+            if(Array.isArray(m.late))for(const row of m.late.slice(0,12)){
+                if(Array.isArray(row)&&typeof row[0]==='string'&&Number.isFinite(row[1])&&row[1]>=0&&row[1]<=VORTEX.BUBBLE_LATE)
+                    this.bubbles.remoteLate.set(row[0],this.clock+row[1]);
+            }
+        }
         if(m.mode==='effect'&&vector(m.p)&&Number.isFinite(m.volume)&&m.volume>=0&&m.volume<=VORTEX.MAX_VOLUME){
             const p=new Vector3(...m.p);
             if(m.kind==='hit')this.wetPath(p,p,.85);
@@ -489,6 +507,7 @@ export class OpushkaWaterVortex {
         if(this.pending)this.refund();
         this.local=this.localShot=null;
         this.views.clear();
+        this.bubbles.disconnect();
     }
 }
 
