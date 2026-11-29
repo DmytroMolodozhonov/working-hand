@@ -5,7 +5,7 @@ import { elementK } from '../src/game/HeroElement.js';
 
 const V3=Vector3,up=new V3(0,1,0),point=new V3();
 const safePoint=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);
-const wardOps=new Set(['new','set','grow']);
+const wardOps=new Set(['new','set','grow','grant']);
 
 export class OpushkaHouseWards extends HouseWards {
     constructor(spells) {
@@ -178,6 +178,11 @@ export class OpushkaHouseWards extends HouseWards {
             const remote=this.api.remotes().get(m.from),p=remote?.target;
             if(!p||remote.dead||!safePoint(op.c)||!safePoint(op.f)||!safePoint(op.a)||this.list.size>=96)return;
             if(point.fromArray(op.f).distanceToSquared(p)>4**2||point.fromArray(op.c).distanceToSquared(p)>(WARD.AIM+20)**2)return;
+        }
+        if(op.op==='grant'){
+            const ward=this.list.get(op.id),remote=this.api.remotes().get(m.from),p=remote?.target;
+            if(!ward||!p||remote.dead||op.to===m.from||!net.players.has(op.to)||
+                Math.hypot(p.x-ward.c.x,p.y+1-ward.c.y,p.z-ward.c.z)>=ward.r+WARD.GRANT_NEAR)return;
         }
         this.apply(op,m.from);
     }
