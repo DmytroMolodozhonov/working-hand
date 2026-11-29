@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TORNADO, WHIRL, landCount, whirlCount, landTornadoesOf, whirlDraw, shipNet, luckOf, tornadoPush, tearHits, isSoil, LAND_TARGETS, WHIRL_TARGETS } from '../../src/world/TornadoWeather.js';
 import { BLOCK } from '../../src/world/Terrain.js';
+import { SPELL_COST } from '../../src/game/SpellCosts.js';
 
 // the spouts' own count rule (OceanWeather.spoutsOf): 0 under 0.35, 1 under 0.8, else 2
 const spoutCount = (n) => (n < 0.35 ? 0 : n < 0.8 ? 1 : 2);
@@ -101,7 +102,8 @@ test('wiring: the spells, the hooks and the world update are in place', async ()
     assert.match(src('src/game/Game.js'), /whirlpool\?\.update/);
     assert.match(src('src/game/Game.js'), /name === 'Whirlpool'/);
     assert.match(src('src/fx/SpellManager.js'), /return 'Whirlpool'/);
-    assert.match(src('src/game/Combat.js'), /Whirlpool: 400/);
+    assert.equal(SPELL_COST.Whirlpool, 400);
+    assert.equal(SPELL_COST.Tornado, 300);
     assert.match(src('src/game/ItemTypes.js'), /\['Whirlpool', /);
     assert.match(src('src/game/Blackbeard.js'), /nearWhirl/);
 });

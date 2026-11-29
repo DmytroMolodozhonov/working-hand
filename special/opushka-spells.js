@@ -65,6 +65,7 @@ import { OpushkaFireVortex } from './opushka-fire-vortex.js';
 import { OpushkaIceShards } from './opushka-ice-shards.js';
 import { OpushkaWaterVortex } from './opushka-water-vortex.js';
 import { OpushkaFireSerpent } from './opushka-fire-serpent.js';
+import { OpushkaTornado } from './opushka-tornado.js';
 import { OpushkaGroundVortex } from './opushka-ground-vortex.js';
 import { OpushkaSnowman } from './opushka-snowman.js';
 import { SoundManager } from '../src/audio/SoundManager.js';
@@ -188,6 +189,7 @@ export const SPELLS = {
     FireVortex: {ru:'Fire Vortex',kind:'fireVortex'},
     Hellfire: {ru:'Let the Hellfire Come',kind:'fireVortex'},
     FireSerpent: {ru:'Serpent',kind:'context'},
+    Tornado: {ru:'Tornado',kind:'context'},
     ShardDuel: {ru:'Осколок льда',kind:'bolt',color:0xa9dcff,core:0xffffff,speed:26,size:.055,hp:DAMAGE.ShardDuel,push:3,toss:1,duelReach:true},
     GroundShield: {ru:'Shield',kind:'earthVortex'},
     Attack: {ru:'Атак',kind:'context'},
@@ -319,6 +321,7 @@ export class OpushkaSpells {
         this.iceShards=new OpushkaIceShards(this);
         this.fireVortex=new OpushkaFireVortex(this);
         this.fireSerpent=new OpushkaFireSerpent(this);
+        this.tornado=new OpushkaTornado(this);
         this.cardilonLook=new CardilonLook({scene});
         const spells=this;
         this.darkFog=new DarkFog({scene,get camera(){return spells.api.camera;},get renderer(){return spells.api.renderer;},
@@ -422,7 +425,7 @@ export class OpushkaSpells {
         if(spoken==='GroundShield'&&final&&!this.imperius?.busy&&this.massLevitation?.shield())return;
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -552,6 +555,11 @@ export class OpushkaSpells {
         if(name==='FireSerpent'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите Hellfire со свитка');
             else if(this.fireSerpent.cast())this._succeeded(name);
+            return;
+        }
+        if(name==='Tornado'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите Tornado со свитка');
+            else this.tornado.cast();
             return;
         }
         if(name==='GroundShield'&&(this.groundVortex?.command('shield')||this.massLevitation?.shield()))return;
@@ -2007,6 +2015,7 @@ export class OpushkaSpells {
         this.airBubble?.update(dt);
         this.waves?.update(dt);
         this.weather?.update(dt);
+        this.tornado?.update(dt);
         this.lightning?.update(dt);
         this.thunderwave?.update();
         this.circle?.update(dt);

@@ -87,6 +87,7 @@ export class OpushkaNet {
             this.spells?.iceShards?.sync(id,net);
             this.spells?.fireVortex?.sync(id,net);
             this.spells?.fireSerpent?.sync(id,net);
+            this.spells?.tornado?.sync(id,net);
             this.spells?.massLevitation?.sync(id,net);
         });
         net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this.spells?.imperius?.disconnect(); this.spells?.massLevitation?.disconnect(); this.spells?.groundVortex?.disconnect(); this.spells?.waterVortex?.disconnect(); this.spells?.iceShards?.disconnect(); this.spells?.fireVortex?.disconnect(); this.spells?.fireSerpent?.disconnect(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
@@ -345,6 +346,7 @@ export class OpushkaNet {
         if(m.t==='opmasslift'){this.spells?.massLevitation?.receive(m,net);return;}
         if(m.t==='opfirevortex'){this.spells?.fireVortex?.receive(m,net);return;}
         if(m.t==='opserpent'){this.spells?.fireSerpent?.receive(m,net);return;}
+        if(m.t==='optornado'){this.spells?.tornado?.receive(m,net);return;}
         if(m.t==='opiceshard'){this.spells?.iceShards?.message(m,net);return;}
         if(m.t==='opvortexbubble'){this.spells?.waterVortex?.bubbles.message(m,net);return;}
         if(m.t==='opwatervortex'){this.spells?.waterVortex?.message(m,net);return;}
@@ -466,6 +468,7 @@ export class OpushkaNet {
         this.spells?.imperius?.release(id, undefined, this.net?.isHost);
         this.spells?.sectura?.peerCast.delete(id);
         this.spells?.fireSerpent?.removePeer(id);
+        this.spells?.tornado?.latest.delete(id);
         this.remotes.delete(id);
         this.spells?.invisibleClues.delete(id);
         this.spells?.visibleGodi?.game.steam.clear(id);
