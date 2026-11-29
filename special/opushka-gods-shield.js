@@ -20,7 +20,7 @@ export class OpushkaGodsShield {
         const S=this.spells, api=this.api, by=S._myId(), cost=SPELL_COST[name], dome=this.catalog[name].sphere;
         if(this.mine?.name===name)return;
         if(this.mine?.sphere&&!dome){api.hud('На вас уже божественный купол');return;}
-        if(S.helios?.on||S.sunRay?.busy||S.whirl?.mine||S.levitating||S.drawdown?.mine||S.invisible){
+        if(S.electrum?.mine||S.helios?.on||S.sunRay?.busy||S.whirl?.mine||S.levitating||S.drawdown?.mine||S.invisible){
             api.hud('Сначала завершите действующее заклинание командой «Стоп»');
             return;
         }

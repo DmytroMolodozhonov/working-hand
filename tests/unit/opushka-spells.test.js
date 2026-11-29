@@ -10,6 +10,7 @@ import { OpushkaCauldrons } from '../../special/opushka-cauldrons.js';
 import { OpushkaAirBubble } from '../../special/opushka-air-bubble.js';
 import { OpushkaWave, waveWater } from '../../special/opushka-wave.js';
 import { OpushkaGodsShield } from '../../special/opushka-gods-shield.js';
+import { OpushkaElectrum } from '../../special/opushka-electrum.js';
 
 const landscape = {
     groundH: () => -5,
@@ -63,7 +64,7 @@ test('Kidarius charges a struck shield once and applies its remainder only to th
     spells.kidariusHit(direction,'other',ordinary);
     assert.equal(spells.me.hp,500);
     assert.equal(ordinary.dead,true);
-    assert.deepEqual(packets,[{t:'opkidarius-shatter',id:'blue'}]);
+    assert.deepEqual(packets,[{t:'opshield-shatter',id:'blue'}]);
 
     const divine={by:'me',gods:true,dir:direction.clone().negate(),pos:new Vector3()};
     spells.shields=[divine];
@@ -72,6 +73,28 @@ test('Kidarius charges a struck shield once and applies its remainder only to th
     assert.equal(spells.mana,0);
     assert.equal(spells.me.hp,250);
     assert.equal(divine.dead,true);
+});
+
+test('Electrum spends half the launch price on an ordinary shield contact and 2.5 mana per second while held', () => {
+    const spells=Object.create(OpushkaSpells.prototype);
+    spells.api={net:()=>null,pain:()=>{}};
+    spells.me={hp:100};
+    spells.mana=50;
+    const shield={by:'me'};
+    spells.shields=[shield];
+    spells.godsShield=new OpushkaGodsShield(spells,SPELLS);
+    const electrum=new OpushkaElectrum(spells),direction=new Vector3(1,0,0);
+
+    electrum.hitLocal(25,direction,'other',true,true);
+    for(let i=0;i<4;i++)electrum.hitLocal(5,direction,'other',true,false);
+    assert.equal(spells.mana,7.5);
+    assert.equal(spells.me.hp,100);
+
+    spells.mana=.2;
+    electrum.hitLocal(5,direction,'other',true,false);
+    assert.equal(shield.dead,true);
+    assert.equal(spells.mana,0);
+    assert.equal(spells.me.hp,95);
 });
 
 test('Wave Attack needs enough connected mapped water, even when humidity magic is active', () => {

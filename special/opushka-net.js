@@ -311,7 +311,8 @@ export class OpushkaNet {
         if(net.isHost&&m.t==='opwhirl-finish'&&m.from){this.spells?.whirl?.resolve(m.from,m);return;}
         if(net.isClient&&m.from==='H'&&m.t==='opwhirl'){this.spells?.whirl?.receive(m);return;}
         if (net.isClient && m.from === 'H' && m.t === 'opclash') { this.spells?.netClash(m); return; }
-        if(m.t==='opkidarius-shatter'&&m.from&&typeof m.id==='string'){
+        if(m.t==='opelectrum'){this.spells?.electrum?.message(m,net);return;}
+        if(m.t==='opshield-shatter'&&m.from&&typeof m.id==='string'){
             const shield=this.spells?.shields.find(s=>!s.gods&&s.by===m.from&&s.castId===m.id);
             if(shield)shield.dead=true;
             return;
