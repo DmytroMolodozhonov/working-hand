@@ -230,7 +230,7 @@ export class OpushkaAlive {
             if (t.form===1) t.phase='alive';
         }
         if ((t.phase==='rise'||t.phase==='alive') && (noCaster||master.distanceTo(p)>ALIVE.RANGE)) this.end(t);
-        if (t.phase==='alive') {
+        if (t.phase==='alive'&&!t.massLift) {
             const order=this.orders.get(t.by);
             const target=order&&spells._targets().find(b=>this.who(b)===order.victim);
             const distance=target?.c.distanceTo(p)??Infinity;

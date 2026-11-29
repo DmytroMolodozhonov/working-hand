@@ -976,9 +976,27 @@ export class OpushkaVillage {
         if(starter)inventory.storeItem({kind:'coins',count:80});
     }
 
+    moveLiftedPart(part,delta){
+        part.mesh.position.add(delta);
+        part.mesh.updateMatrixWorld(true);
+        part.bounds.translate(delta);
+        part.batchGeometry?.translate(delta.x,delta.y,delta.z);
+        (part.massMove ||= new V3()).add(delta);
+    }
+
+    moveLiftedHome(home,delta){
+        home.x+=delta.x;
+        home.y+=delta.y;
+        home.z+=delta.z;
+        home.door?.add(delta);
+        (home.massMove ||= new V3()).add(delta);
+    }
+
     snapshot(){
         return {
-            parts:this.parts.filter(p=>p.broken||p.hp!==p.fullHp).map(p=>[p.key,p.broken?0:p.hp]),
+            parts:this.parts.filter(p=>!p.massHold&&(p.broken||p.hp!==p.fullHp)).map(p=>[p.key,p.broken?0:p.hp]),
+            liftedParts:this.parts.filter(p=>p.massMove).map(p=>[p.key,p.massMove.toArray()]),
+            liftedHomes:this.homes.filter(h=>h.massMove).map(h=>[h.id,h.massMove.toArray()]),
             subsidence:this.parts.filter(p=>p.subsidence&&!p.broken).map(p=>[p.key,p.subsidence]),
             doors:this.doors.filter(d=>d.goal||d.locked||d.reinforced&&!d.strongLocked).map(d=>[d.part.key,d.goal,!!d.locked,d.strongLocked]),
             lostWands:[...(this.lostWands||[])],
@@ -989,6 +1007,17 @@ export class OpushkaVillage {
     restore(state){
         if(!state)return;
         this.lostWands=new Map(state.lostWands||[]);
+        const moved=new Map(state.liftedParts||[]),homesMoved=new Map(state.liftedHomes||[]);
+        const delta=d=>Array.isArray(d)&&d.length===3&&d.every(Number.isFinite)?new V3(...d):null;
+        for(const part of this.parts){
+            const d=delta(moved.get(part.key));
+            if(d){this.moveLiftedPart(part,d);if(part.batch)this.dirtyBatches.add(part.batch);}
+        }
+        for(const home of this.homes){
+            const d=delta(homesMoved.get(home.id));
+            if(d)this.moveLiftedHome(home,d);
+        }
+        if(moved.size)this.makeIndex();
         const parts=new Map(state.parts||[]),doors=new Map((state.doors||[]).map(([key,angle,locked,strongLocked])=>[key,{angle,locked,strongLocked}]));
         const subsidence=new Map(state.subsidence||[]);
         for(const [key,panel] of this.wallPanels){

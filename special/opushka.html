@@ -182,7 +182,7 @@ const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
 let inventory=null,village=null,caveLoot=null,scrollReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive']);
+const requiredScrolls=new Set(['WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -215,7 +215,7 @@ const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() {
   callItem:(o,d)=>inventory?.callLoose(o,d,(a,b)=>spells._worldHit(a,b,0)),
   loose:()=>inventory?.loose,discardLoose:entry=>inventory?.discardLoose(entry),liquidateHeld:max=>inventory?.liquidateHeld(max),wandOwned:()=>!!inventory?.wandItem,liquidateGround,
   pressTerrain,applySubsidence,quakeTerrain,circleTerrain,totalTerrain,inspiriusTerrain,pose:()=>zns.live()?zns.raw:null,inventory:()=>inventory,flaskSand,
-  aliveTrees,treeLook,treeAwake,treeFall,
+  aliveTrees,treeLook,treeAwake,treeFall,treePlant,massStructure,liftStructure,
   boneRest:bone=>rp(bone),stitchMaterial,seeMaterial,renderSee,qualityScale:()=>Q.scale,
   wallWorld:{
     floor:(x,z,y)=>caves?.floor(x,z,y+.35)??groundH(x,z),
@@ -1867,10 +1867,10 @@ function updatePlayer(dt){
     else if(caves.canStand(oldX,p.y,p.z,head)){p.x=oldX;player.vel.x=0;}
     else{p.x=oldX;p.z=oldZ;player.vel.x=player.vel.z=0;}
   }
-  if(village||spells.waterball?.drops.length||spells.waterball?.forms.frozen.length||spells.cauldrons?.list.size||spells.breakthrough?.cells.size){
+  if(village||spells.waterball?.drops.length||spells.waterball?.forms.frozen.length||spells.cauldrons?.list.size||spells.breakthrough?.cells.size||spells.massLevitation?.runs.size){
     const blocked=(x,z)=>village?.solidAt(x,p.y,z)||village?.bodyBlocked(oldX,oldZ,x,p.y,z,head)||spells.waterball?.iceBlocks(oldX,oldZ,x,p.y,z)||
       spells.cauldrons?.boxes(x-.24,x+.24,z-.24,z+.24).some(b=>p.y<b.maxY-.08&&p.y+head>b.minY+.03)||
-      spells.breakthrough?.blocks(x,p.y,z,.24,head);
+      spells.breakthrough?.blocks(x,p.y,z,.24,head)||spells.massLevitation?.blocks(x,p.y,z,head);
     if(blocked(p.x,p.z)){
       if(!blocked(p.x,oldZ)){p.z=oldZ;player.vel.z=0;}
       else if(!blocked(oldX,p.z)){p.x=oldX;player.vel.x=0;}
@@ -1881,7 +1881,8 @@ function updatePlayer(dt){
   const terrainFloor=caves?.floor(p.x,p.z,p.y)??outdoors;
   const terrainOrIce=spells.waterball?.iceFloor(p.x,p.z,p.y,terrainFloor)??terrainFloor;
   const floorWithHouses=village?.floor(p.x,p.y,p.z,terrainOrIce)??terrainOrIce;
-  const solidGround=spells.breakthrough?.floor(p.x,p.y,p.z,floorWithHouses,.38)??floorWithHouses;
+  const raisedGround=spells.breakthrough?.floor(p.x,p.y,p.z,floorWithHouses,.38)??floorWithHouses;
+  const solidGround=spells.massLevitation?.floor(p.x,p.y,p.z,raisedGround)??raisedGround;
   spells.stepWaterWalk(dt,player);
   const wets=waterAt(p.x,p.z);
   const surface=spells.waterWalk&&wets&&(!caves?.tile(p.x,p.z)||caves.canStand(p.x,0,p.z,head)) ?
@@ -3367,6 +3368,92 @@ function opushkaGraves(){
   }
   return [];
 }
+function massStructure(hit){
+  if(hit.kind==='wallrise'){
+    const origin=hit.p.clone();
+    const cells=spells.breakthrough.boxes(origin.x-1.4,origin.x+1.4,origin.z-1.4,origin.z+1.4)
+      .filter(c=>Math.abs(c.y+.5-origin.y)<1.6).slice(0,30)
+      .map(c=>({x:c.x,y:c.y,z:c.z,material:c.material}));
+    return cells.length?{kind:'wall',p:origin,size:cells.length,cells}:null;
+  }
+  const {town,part,p:point}=hit,home=part.home;
+  if(home.style==='market')return null;
+  const house=home.style!=='castle';
+  const parts=(town.byHome.get(home.id)||[]).filter(piece=>!piece.broken&&
+    (house||piece.mesh.position.distanceToSquared(point)<2.3**2));
+  const bounds=new THREE.Box3();
+  for(const piece of parts)bounds.union(piece.bounds);
+  if(!parts.length)return null;
+  return {kind:house?'house':'wall',p:new V3((bounds.min.x+bounds.max.x)*.5,bounds.min.y,(bounds.min.z+bounds.max.z)*.5),
+    size:parts.length,town:town.id,home:home.id,keys:parts.map(piece=>piece.key)};
+}
+function liftStructure(desc){
+  const model=new THREE.Group();
+  model.position.copy(desc.p);
+  scene.add(model);
+  if(desc.cells){
+    const geometry=new THREE.BoxGeometry(1,1,1);
+    const colors=new Map();
+    for(const cell of desc.cells){
+      let material=colors.get(cell.material);
+      if(!material){
+        material=new THREE.MeshStandardMaterial({color:cell.material===BLOCK.STONE?0x74746b:0x665039,roughness:.92});
+        colors.set(cell.material,material);
+      }
+      const mesh=new THREE.Mesh(geometry,material);
+      mesh.position.set(cell.x-desc.p.x,cell.y+.5-desc.p.y,cell.z-desc.p.z);
+      mesh.castShadow=mesh.receiveShadow=true;
+      model.add(mesh);
+      spells.breakthrough.remove(cell);
+    }
+    return {model,radius:1.5,height:2,settle(p,gentle){
+      const shift=p.clone().sub(desc.p);
+      for(const c of desc.cells)if(gentle||Math.sin(c.x*3859+c.z*29+c.y)>.3){
+        spells.breakthrough.add({...c,x:Math.round(c.x+shift.x),y:Math.round(c.y+shift.y),z:Math.round(c.z+shift.z)});
+      }
+    },remove(){model.removeFromParent();geometry.dispose();for(const material of colors.values())material.dispose();}};
+  }
+  const town=village?.active.find(t=>t.id===desc.town);
+  const home=town?.homes.find(h=>h.id===desc.home);
+  if(!home){model.removeFromParent();return null;}
+  const wanted=new Set(desc.keys),parts=(town.byHome.get(home.id)||[]).filter(p=>wanted.has(p.key)&&!p.broken);
+  if(!parts.length){model.removeFromParent();return null;}
+  const bounds=new THREE.Box3(),batches=new Set();
+  for(const part of parts){
+    bounds.union(part.bounds);
+    const mesh=part.mesh.clone(true);
+    mesh.position.sub(desc.p);
+    model.add(mesh);
+    part.massHold=true;
+    part.broken=true;
+    part.mesh.visible=false;
+    if(part.batch)batches.add(part.batch);
+  }
+  for(const batch of batches)town.rebuildBatch(batch);
+  const extents=bounds.getSize(new V3());
+  let released=false;
+  return {model,radius:Math.max(extents.x,extents.z)*.5,height:extents.y,settle(p,gentle){
+    if(released)return;
+    released=true;
+    const delta=p.clone().sub(desc.p);
+    for(const part of parts){
+      part.broken=false;
+      delete part.massHold;
+      part.mesh.visible=true;
+      town.moveLiftedPart(part,delta);
+    }
+    if(desc.kind==='house')town.moveLiftedHome(home,delta);
+    town.makeIndex();
+    for(const batch of batches)town.rebuildBatch(batch);
+    if(!gentle)town.blast(p,4.6,Math.max(3,extents.length()*.82),new Set());
+  },remove(){
+    if(!released){
+      for(const part of parts){part.broken=false;delete part.massHold;part.mesh.visible=true;}
+      for(const batch of batches)town.rebuildBatch(batch);
+    }
+    model.removeFromParent();
+  }};
+}
 function wallTreeAt(x,y,z){
   for(const i of treesInCells(x,z,3)){
     const type=treeVar[TV[i]],r=.5+type.g.trunk*TS[i];
@@ -3695,6 +3782,7 @@ function sceneSnapshot(){
     caveRubble:caves.rubbleSnapshot(),
     cave:{opened:[...caveLoot.opened.values()],taken:[...caveLoot.taken]},
     alive:spells.alive?.snapshot(),
+    liftedTrees:spells.massLevitation?.snapshot(),
     flourish:spells.flourish?.snapshot(),
     flasks:spells.flasks?.snapshot(),
     cauldrons:spells.cauldrons?.snapshot(),
@@ -3834,7 +3922,7 @@ async function init(){
     }
     prog(0.95,'Компиляция шейдеров');await nextFrame();
     updateGrass(camera.position);updateTrees();updateShadow();
-    buildStumps();spells.init();spells.alive.addGraves(opushkaGraves());spells.alive.restore(savedState?.alive);spells.pilbidrio.restore(savedState?.bones);spells.flourish.restore(savedState?.flourish);spells.flasks.restore(savedState?.flasks);spells.cauldrons.restore(savedState?.cauldrons);spells.breakthrough.restore(savedState?.walls);renderer.compile(scene,camera);renderFrame();
+    buildStumps();spells.init();spells.alive.addGraves(opushkaGraves());spells.alive.restore(savedState?.alive);spells.massLevitation.restore(savedState?.liftedTrees);spells.pilbidrio.restore(savedState?.bones);spells.flourish.restore(savedState?.flourish);spells.flasks.restore(savedState?.flasks);spells.cauldrons.restore(savedState?.cauldrons);spells.breakthrough.restore(savedState?.walls);renderer.compile(scene,camera);renderFrame();
     mpNet.start();
     prog(1,'Готово');$('#status').textContent='Лес готов. Нажми, чтобы войти.';$('#go').disabled=false;started=true;window.__ready=true;
     if(saveRecord){
