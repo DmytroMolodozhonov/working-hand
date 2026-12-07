@@ -5,6 +5,9 @@ import { OpushkaSpells, SPELLS } from '../../special/opushka-spells.js';
 import { OpushkaInventory } from '../../special/opushka-inventory.js';
 import { OpushkaWhirl } from '../../special/opushka-whirl.js';
 import { pressSurface } from '../../special/opushka-drawdown.js';
+import { OpushkaBridge } from '../../special/opushka-bridge.js';
+import { BLOCK } from '../../src/world/Terrain.js';
+import { SHAPE } from '../../src/world/BlockShapes.js';
 import { OpushkaFlasks } from '../../special/opushka-flasks.js';
 import { OpushkaCauldrons } from '../../special/opushka-cauldrons.js';
 import { OpushkaAirBubble } from '../../special/opushka-air-bubble.js';
@@ -25,6 +28,24 @@ const landscape = {
     trees: () => [],
     rocks: () => [],
 };
+
+test('destroying a ceiling removes its disconnected panels from both worlds', () => {
+    const client = { isClient: true };
+    const world = () => ({ scene: new Scene(), solid: () => -1, wallWorld: { blocked: () => false } });
+    const guest = new OpushkaBridge({ api: { ...world(), net: () => client } });
+    const hostNet = { send: message => guest.receive({ ...message, from: 'H' }, client) };
+    const host = new OpushkaBridge({ api: { ...world(), net: () => hostNet } });
+    for (const bridge of [host, guest]) bridge.fragment = () => {};
+    for (const x of [0, 1, 2, 20, 21]) {
+        host.placeBuild({ x, y: 4, z: 0, hp: 2, material: BLOCK.PLANKS, shape: SHAPE.SLAB });
+    }
+
+    const underside = host.trace(new Vector3(0, 3, 0), new Vector3(0, 5, 0), 0);
+    assert.deepEqual(underside.n.toArray(), [0, -1, 0]);
+    host.blast(new Vector3(0, 4.35, 0), 2.2, 2.5);
+    assert.deepEqual(host.snapshot().map(row => row[0]), [20, 21]);
+    assert.deepEqual(guest.snapshot(), host.snapshot());
+});
 
 test('Gods shield holds an area hit and lets only the unpaid portion of a divine blow through', () => {
     const spells = Object.create(OpushkaSpells.prototype);

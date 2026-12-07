@@ -6,7 +6,9 @@ import { BUILD_SPELLS } from '../src/game/Builder.js';
 import { inWard, mayPass } from '../src/game/HouseWards.js';
 import { elementK } from '../src/game/HeroElement.js';
 
-const FLOOR='CreateFloor', WALL='CreateWall', LIFE=24*60, SPAN=6;
+const FLOOR='CreateFloor', WALL='CreateWall', CEILING='CreateCeiling';
+const LIFE=24*60, SPAN=6, CEILING_RISE=3.55;
+const actionByName={ [FLOOR]:'ask',[WALL]:'wall-ask',[CEILING]:'ceiling-ask' };
 const keyOf=(x,z,layer)=>x+':'+z+':'+layer;
 const MATERIALS=new Set([BLOCK.ICE,BLOCK.COBBLE,BLOCK.STONE,BLOCK.BRICK,BLOCK.SAND]);
 const materialOK=m=>Number.isInteger(m)&&(MATERIALS.has(m)||isWood(m));
@@ -70,8 +72,17 @@ export class OpushkaBuilder {
         inv._render();
     }
 
-    anchor(o,d,material,name=FLOOR,axisX=true) {
+    anchor(o,d,material,name=FLOOR,axisX=true,pos=this.api.player().pos) {
         const S=this.spells,hit=S._worldHit(o,o.clone().addScaledVector(d,14),0,true);
+        if(name===CEILING){
+            if(hit?.kind==='ward')return null;
+            const target=hit?.p||pos.clone().addScaledVector(new Vector3(d.x,0,d.z).normalize(),3);
+            const x=Math.round(target.x),z=Math.round(target.z);
+            const floor=this.api.liftFloor(x,z,pos.y+.23);
+            const y=Math.round((floor+CEILING_RISE)*1000)/1000;
+            if(!Number.isFinite(y)||y-o.y>8||o.y-y>8)return null;
+            return {x,y,z,material,name,shape:SHAPE.SLAB};
+        }
         if(!hit||!['ground','house','bridge','water'].includes(hit.kind)||hit.kind==='water'&&material!==BLOCK.ICE)return null;
         const x=Math.round(hit.p.x),z=Math.round(hit.p.z);
         const floor=hit.kind==='water'?hit.p.y:this.api.liftFloor(x,z,hit.p.y+.23);
@@ -93,7 +104,7 @@ export class OpushkaBuilder {
         const yGround=api.liftFloor(x,z,y+.15);
         const overWater=api.wallWorld.wet(x,y,z);
         const connected=[[-1,0],[1,0],[0,-1],[0,1]].some(([dx,dz])=>bridge.blocks(x+dx,y+.12,z+dz,0,.08));
-        if(yGround<y-.34&&!connected&&!(layer===0&&overWater&&material===BLOCK.ICE))return null;
+        if(anchor.name!==CEILING&&yGround<y-.34&&!connected&&!(layer===0&&overWater&&material===BLOCK.ICE))return null;
         const cell={x,y,z,material,shape,hp:material===BLOCK.ICE?1.2:isWood(material)?2:4,
             until:material===BLOCK.ICE?bridge.clock+LIFE:undefined};
         if(S._targets().some(body=>bridge.occupied(cell,body)))return null;
@@ -122,10 +133,10 @@ export class OpushkaBuilder {
         const key=keyOf(x,z,layer);
         if(!point){stroke.visited.add(key);return;}
         if(net?.isClient){
-            const wall=stroke.origin.name===WALL;
-            this.pending={stroke,key,wireKey:wall?key:x+':'+z,point,until:this.clock+6};
-            net.send({t:'opfloor',a:wall?'wall-ask':'ask',id:stroke.id,first:stroke.first,x,z,m:stroke.origin.material,
-                ...(wall?{name:WALL,layer,axisX:stroke.origin.shape===PANEL_X}:{}),o:aim.o.toArray(),d:aim.d.toArray()});
+            const {name,material,shape}=stroke.origin,extended=name!==FLOOR;
+            this.pending={stroke,key,wireKey:extended?key:x+':'+z,point,until:this.clock+6};
+            net.send({t:'opfloor',a:actionByName[name],id:stroke.id,first:stroke.first,x,z,m:material,
+                ...(extended?{name,layer,axisX:shape===PANEL_X}:{}),o:aim.o.toArray(),d:aim.d.toArray()});
         }else if(S.bridge.placeBuild(point))this.confirm(stroke,key,point,aim.o);
     }
 
@@ -218,16 +229,15 @@ export class OpushkaBuilder {
             }
             return;
         }
-        const peer=api.remotes().get(m.from),p=peer?.target,wall=m.name===WALL;
-        const name=wall?WALL:FLOOR,layer=wall?m.layer:0;
-        if(m.a!==(wall?'wall-ask':'ask')||!p||peer.dead||!materialOK(m.m)||![m.id,m.x,m.z,layer].every(Number.isSafeInteger)||
-            m.name!=null&&!wall||
-            !validVector(m.o)||!validVector(m.d))return;
+        const peer=api.remotes().get(m.from),p=peer?.target,name=m.name??FLOOR,extended=name!==FLOOR;
+        const layer=extended?m.layer:0;
+        if(!Object.hasOwn(actionByName,name)||m.a!==actionByName[name]||!p||peer.dead||!materialOK(m.m)||
+            ![m.id,m.x,m.z,layer].every(Number.isSafeInteger)||!validVector(m.o)||!validVector(m.d))return;
         const o=new Vector3(...m.o),d=new Vector3(...m.d);
         if(o.distanceToSquared(p)>16||Math.abs(d.lengthSq()-1)>.15)return;
         let remote=peer.buildStroke;
         if(m.first&&(!remote||remote.id<m.id)){
-            const origin=this.anchor(o,d.normalize(),m.m,name,m.axisX===true);
+            const origin=this.anchor(o,d.normalize(),m.m,name,m.axisX===true,new Vector3(p.x,p.y,p.z));
             remote=origin?{id:m.id,origin,end:this.clock+14,at:this.clock}:null;
             peer.buildStroke=remote;
         }
@@ -242,6 +252,6 @@ export class OpushkaBuilder {
             ok=!!cell&&S.bridge.placeBuild(cell);
             remote.at=this.clock+.08;
         }
-        net.sendTo(m.from,{from:'H',t:'opfloor',a:'result',id:m.id,key:wall?keyOf(m.x,m.z,layer):m.x+':'+m.z,ok});
+        net.sendTo(m.from,{from:'H',t:'opfloor',a:'result',id:m.id,key:extended?keyOf(m.x,m.z,layer):m.x+':'+m.z,ok});
     }
 }
