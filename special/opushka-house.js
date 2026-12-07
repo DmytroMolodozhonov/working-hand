@@ -502,7 +502,7 @@ export class OpushkaHouse {
             }
             if(this.sleepTime>=3&&!this.ready){
                 this.ready=true;
-                net?.send({t:'ophouse',a:'sleep',id:room.key,ready:true});
+                net?.send({t:'ophouse',a:'sleep',id:room.key,bed:this.restCraftedBed,ready:true});
             }
             if(this.ready&&!net?.isClient&&[...api.remotes()].every(([id,remote])=>remote.dead||this.sleepPeers.has(id))){
                 this.completeSleep();
@@ -510,18 +510,20 @@ export class OpushkaHouse {
                 this.sleepPeers.clear();
             }
         }else if(P.grounded&&P.crouch&&P.vel.lengthSq()<.42){
-            let room,bedIndex;
+            let room,bedIndex,crafted;
             for(const item of this.furniture.values()){
                 if(item.key!==item.rec.id||item.rec.owner!==S._myId()||item.home.ruined)continue;
                 const index=item.home.beds.findIndex(b=>b.parts.some(part=>!part.broken)&&b.stand.distanceToSquared(P.pos)<1.65**2);
-                if(index<0)continue;
+                crafted=index<0?S.beds.nearest(item,P.pos):null;
+                if(index<0&&!crafted)continue;
                 room=item;bedIndex=index;break;
             }
             this.crouchTime=room?(this.crouchTime||0)+dt:0;
             if(room&&this.crouchTime>=1.5){
-                this.resting=room;this.restBed=room.home.beds[bedIndex];this.restBedIndex=bedIndex;
+                this.resting=room;this.restBed=crafted?.bed||room.home.beds[bedIndex];this.restBedIndex=bedIndex;
+                this.restCraftedBed=crafted?.id;
                 this.sleepTime=0;this.healAt=5;this.crouchTime=0;
-                P.sleepHome=room.home;P.sleepBed=this.restBed.pose;P.vel.set(0,0,0);
+                P.sleepHome=crafted?.home||room.home;P.sleepBed=this.restBed.pose;P.vel.set(0,0,0);
                 api.hud('Вы легли · прыжок, чтобы встать');
             }
         }else this.crouchTime=0;
@@ -541,6 +543,7 @@ export class OpushkaHouse {
         if(this.resting&&this.ready){
             this.spawnId=this.resting.rec.id;
             this.spawnBed=this.restBedIndex;
+            this.spawnCraftedBed=this.restCraftedBed;
         }
         this.api.houseDawn();
         this.wake();
@@ -549,7 +552,7 @@ export class OpushkaHouse {
 
     spawnAt() {
         const room=this.furniture.get(this.spawnId),home=room?.home;
-        const bed=home?.beds?.[this.spawnBed||0];
+        const bed=this.spawnCraftedBed?this.spells.beds.bedInRoom(this.spawnCraftedBed,room)?.bed:home?.beds?.[this.spawnBed||0];
         return bed&&!home.ruined&&bed.parts.some(part=>!part.broken)?bed.stand:null;
     }
 
@@ -569,11 +572,11 @@ export class OpushkaHouse {
     sync(id,net){
         if(this.job){
             const j=this.job;
-            net.sendTo(id,{t:'ophouse',a:'start',id:j.id,rec:j.rec,by:j.by,trees:j.trees,piles:j.piles,age:j.t});
+            net.sendTo(id,{from:'H',t:'ophouse',a:'start',id:j.id,rec:j.rec,by:j.by,trees:j.trees,piles:j.piles,age:j.t});
         }
         for(const rec of this.records.values()){
             const town=this.api.village().playerHome(rec.id);
-            net.sendTo(id,{t:'ophouse',a:'record',rec,state:town?.snapshot(),open:[...this.furniture.values()].filter(room=>room.rec===rec&&room.open).map(room=>room.key)});
+            net.sendTo(id,{from:'H',t:'ophouse',a:'record',rec,state:town?.snapshot(),open:[...this.furniture.values()].filter(room=>room.rec===rec&&room.open).map(room=>room.key)});
         }
     }
 
@@ -604,7 +607,9 @@ export class OpushkaHouse {
                     }
                     net.sendTo(id,{t:'ophouse',a:'deposit-result',uid:m.item?.uid,accepted});
                 }else if(m.a==='sleep'){
-                    if(p&&!room.home.ruined&&m.ready&&room.rec.owner===id&&room.home.beds.some(bed=>p.distanceToSquared(bed.stand)<3**2))this.sleepPeers.set(id,m.id);
+                    const crafted=this.spells.beds.bedInRoom(m.bed,room);
+                    const beds=m.bed?(crafted?[crafted.bed]:[]):room.home.beds;
+                    if(p&&!room.home.ruined&&m.ready&&room.rec.owner===id&&beds.some(bed=>bed.parts.some(part=>!part.broken)&&p.distanceToSquared(bed.stand)<3**2))this.sleepPeers.set(id,m.id);
                     else this.sleepPeers.delete(id);
                 }else if(near){
                     if(m.a==='open')this.chestOpen(room,true);

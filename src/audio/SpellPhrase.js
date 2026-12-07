@@ -168,6 +168,7 @@ export function closeTo(name, words) {
 }
 
 const EXACT_LATIN = {
+    CreateBed: 'create a bed',
     Hellfire: 'let the hellfire come',
     WaterVortexSuperMaxima: 'water vortex super maxima',
 };

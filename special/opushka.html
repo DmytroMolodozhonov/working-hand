@@ -3182,7 +3182,7 @@ function makeTown(site,starter){
     hiddenByDust:(from,to)=>spells.hiddenByEarthVeil(from,to),combatClue:(id,pos,boss)=>spells.combatClue(id,pos,boss),
     mergeGeometries,fall:tipAvatar,stepLimp:(rig,dt,state)=>stepLimp(rig,bodyWorld,dt,state),
     recover:(rig,state)=>recoverLimp(rig,bodyWorld,state)},origin,site);
-  if(site.playerHome){
+  if(site.playerHome||site.playerBed){
     town.inventory=inventory;
     return town;
   }
@@ -4201,9 +4201,11 @@ function sceneSnapshot(){
     walls:spells.breakthrough?.snapshot(),
     bridges:spells.bridge?.snapshot(),
     playerHouses:spells.house?.snapshot(),
+    playerBeds:spells.beds?.snapshot(),
     wards:spells.wards?.snapshot(),
     homeSpawn:spells.house?.spawnId,
     homeSpawnBed:spells.house?.spawnBed,
+    homeSpawnCraftedBed:spells.house?.spawnCraftedBed,
     towns:{...savedState?.towns,...Object.fromEntries(village.active.map(town=>[town.id,town.snapshot()]))},
   }};
 }
@@ -4358,10 +4360,12 @@ async function init(){
     updateGrass(camera.position);updateTrees();updateShadow();
     buildStumps();spells.init();
     spells.house.restore(savedState?.playerHouses,savedState?.towns);
+    spells.beds.restore(savedState?.playerBeds,savedState?.towns);
     spells.wards.restore(savedState?.wards);
     const wardSamples=spells.wards.sampleModels();scene.add(...wardSamples);
     if(Number.isSafeInteger(savedState?.homeSpawn))spells.house.spawnId=savedState.homeSpawn;
     if(Number.isInteger(savedState?.homeSpawnBed))spells.house.spawnBed=savedState.homeSpawnBed;
+    if(Number.isSafeInteger(savedState?.homeSpawnCraftedBed))spells.house.spawnCraftedBed=savedState.homeSpawnCraftedBed;
     if(savedState?.player?.burst&&spells.house.spawnAt())spells.api.respawn();
     spells.alive.addGraves(opushkaGraves());spells.alive.restore(savedState?.alive);spells.snowman.restore(savedState?.snowmen);spells.massLevitation.restore(savedState?.liftedTrees);spells.pilbidrio.restore(savedState?.bones);spells.flourish.restore(savedState?.flourish);spells.flasks.restore(savedState?.flasks);spells.cauldrons.restore(savedState?.cauldrons);spells.breakthrough.restore(savedState?.walls);spells.bridge.restore(savedState?.bridges);spells.groundVortex.restore(savedState?.vortexGround);renderer.compile(scene,camera);renderFrame();
     for(const mesh of wardSamples)mesh.removeFromParent();

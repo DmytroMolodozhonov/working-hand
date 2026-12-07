@@ -143,7 +143,7 @@ let buildingMaterials;
 const dyedBlankets=new Map();
 
 export class OpushkaVillage {
-    constructor(api, origin, {kind='castle',id=0,seed=20311,playerHome=null}={}) {
+    constructor(api, origin, {kind='castle',id=0,seed=20311,playerHome=null,playerBed=null}={}) {
         this.api = api;
         this.origin = origin;
         this.kind=kind;
@@ -179,7 +179,12 @@ export class OpushkaVillage {
         }
         this.materials=buildingMaterials;
         const firstId=id*100;
-        this.homes = (playerHome?[playerHome]:houses).map((plan, n) => this.house(plan,firstId+n));
+        if(playerBed){
+            const home={...playerBed,id:firstId,width:1,depth:2,variant:0};
+            this.homes=[home];
+            this.makeBed(home,0,0);
+            this.dyeBlanket(home.beds[0].blanket,'white');
+        }else this.homes = (playerHome?[playerHome]:houses).map((plan, n) => this.house(plan,firstId+n));
         this.townHomes=[];
         if(kind==='castle'){
             this.castle=buildOpushkaCastle(this,CASTLE_PLAN,firstId+this.homes.length);
@@ -192,7 +197,7 @@ export class OpushkaVillage {
             ground: (x,z,y) => this.floor(x,y-.37,z,api.ground(x,z), .07),
             blocked: (x,y,z) => this.collisionBoxes(x,x,z,z).some(b => y > b.minY && y < b.maxY),
         };
-        if(!playerHome)this.trail();
+        if(!playerHome&&!playerBed)this.trail();
         this.makeIndex();
         this.routes=new TownRoutes(this.lanes,(a,b)=>this.routeBlocked(a,b));
         this.batchBuildings();
@@ -590,28 +595,30 @@ export class OpushkaVillage {
             {solid:false});
     }
 
+    makeBed(home,bx,bz){
+        const add=(...args)=>this.piece(home,...args);
+        const dy=.23;
+        const firstBedPiece=this.parts.length;
+        add('beam',bx,dy,bz,.91,.22,1.92);
+        add('wood',bx,.47,bz-.89,.99,.77,.11);
+        add('wood',bx,.29,bz+.91,.96,.37,.12);
+        add('linen',bx,.4,bz,.84,.15,1.78);
+        const blanket=add(home.variant%3?'quilt':'wool',bx,.484,bz+.26,.86,.053,1.22);
+        const pillow=new THREE.SphereGeometry(1,12,8);
+        pillow.scale(.34,.095,.24);
+        add('linen',bx,.51,bz-.55,.71,.15,.43,{geometry:pillow,solid:false});
+        for(const sx of [-1,1])for(const sz of [-1,1])add('beam',bx+sx*.37,.16,bz+sz*.75,.12,.28,.12,{solid:false});
+        home.bed=this.localPoint(home,bx+.78,0,bz+.47);
+        home.bedParts=this.parts.slice(firstBedPiece);
+        home.bedPose=this.localPoint(home,bx,.52,bz+.68);
+        home.beds=[];
+        this.registerBed(home,home.bed,home.bedPose,home.bedParts,blanket);
+    }
+
     furnish(home,w,d,entry){
         const add=(...args)=>this.piece(home,...args);
         const shop=home.style==='workshop',wide=w>3.5;
-        const bx=-w+.66,bz=-d+1.16;
-        if(!shop){
-            const dy=.23;
-            const firstBedPiece=this.parts.length;
-            add('beam',bx,dy,bz,.91,.22,1.92);
-            add('wood',bx,.47,bz-.89,.99,.77,.11);
-            add('wood',bx,.29,bz+.91,.96,.37,.12);
-            add('linen',bx,.4,bz,.84,.15,1.78);
-            const blanket=add(home.variant%3?'quilt':'wool',bx,.484,bz+.26,.86,.053,1.22);
-            const pillow=new THREE.SphereGeometry(1,12,8);
-            pillow.scale(.34,.095,.24);
-            add('linen',bx,.51,bz-.55,.71,.15,.43,{geometry:pillow,solid:false});
-            for(const sx of [-1,1])for(const sz of [-1,1])add('beam',bx+sx*.37,.16,bz+sz*.75,.12,.28,.12,{solid:false});
-            home.bed=this.localPoint(home,bx+.78,0,bz+.47);
-            home.bedParts=this.parts.slice(firstBedPiece);
-            home.bedPose=this.localPoint(home,bx,.52,bz+.68);
-            home.beds=[];
-            this.registerBed(home,home.bed,home.bedPose,home.bedParts,blanket);
-        }
+        if(!shop)this.makeBed(home,-w+.66,-d+1.16);
         const tx=w-.75,tz=shop?.17:-d+1.12;
         add('wood',tx,.72,tz,wide?1.08:.90,.12,wide?1.24:1.04);
         for(const a of [-1,1])for(const b of [-1,1])add('beam',tx+a*.32,.39,tz+b*.36,.11,.59,.11,{solid:false});
@@ -1853,6 +1860,14 @@ export class OpushkaSettlements {
         return home;
     }
 
+    addPlayerBed(rec,state) {
+        const site={id:rec.id,kind:'bed',x:rec.x,z:rec.z,seed:rec.id,playerBed:rec};
+        this.sites.push(site);
+        this.open(site);
+        if(state)site.instance.restore(state);
+        return site.instance;
+    }
+
     removePlayerHome(site) {
         const town=site.instance,batches=new Set();
         for(const part of town.parts){
@@ -1878,7 +1893,7 @@ export class OpushkaSettlements {
     get people() { return this.active.flatMap(t=>t.people); }
 
     get homes() {
-        return this.sites.flatMap(site=>site.instance?.homes||[{
+        return this.sites.filter(site=>site.kind!=='bed').flatMap(site=>site.instance?.homes||[{
             x:site.x+(site.kind==='castle'?CASTLE_PLAN.dx:0),z:site.z+(site.kind==='castle'?CASTLE_PLAN.dz:0),
             width:site.kind==='castle'?CASTLE_PLAN.width:14,depth:site.kind==='castle'?CASTLE_PLAN.depth:12,style:site.kind==='castle'?'castle':'cottage',
         }]);
