@@ -167,7 +167,7 @@ export class OpushkaCaveLoot {
             loot.push({kind:'book',id,spells:bookSpells(id),ward:true});
         }
         const buildBook=(hashString(record.id+':building')>>>0)%700000000;
-        if(buildBook%100<22)loot.push({kind:'book',id:buildBook,spells:['CreateFloor','CreateWall','CreateCeiling']});
+        if(buildBook%100<22)loot.push({kind:'book',id:buildBook,spells:['CreateFloor','CreateWall','CreateCeiling','CreateDoor']});
         freshScrolls(loot,rand,this.api.knowsScroll);
         loot.forEach((it,i)=>{it.uid='cave:'+record.id+':'+i;});
         return loot;

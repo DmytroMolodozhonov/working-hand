@@ -94,6 +94,7 @@ export class OpushkaNet {
             this.spells?.bridge?.sync(id,net);
             this.spells?.house?.sync(id,net);
             this.spells?.beds?.sync(id,net);
+            this.spells?.doors?.sync(id,net);
             this.spells?.wards?.sync(id,net);
             this.spells?.massLevitation?.sync(id,net);
         });
@@ -362,6 +363,7 @@ export class OpushkaNet {
         if(m.t==='opwaterstorm'){this.spells?.waterStormSystem().receive(m,net);return;}
         if(m.t==='opfloor'){this.spells?.builder?.receive(m,net);return;}
         if(m.t==='opbridge'){this.spells?.bridge?.receive(m,net);return;}
+        if(m.t==='opdoor'){this.spells?.doors?.receive(m,net);return;}
         if(m.t==='opbed'){this.spells?.beds?.receive(m,net);return;}
         if(m.t==='ophouse'){this.spells?.house?.receive(m,net);return;}
         if(m.t==='opward'){this.spells?.wards?.receive(m,net);return;}

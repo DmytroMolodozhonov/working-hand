@@ -1,3 +1,4 @@
+import { BASE_COLORS } from '../src/world/Terrain.js';
 import { limbsSpeed } from './opushka-sever.js';
 import { inRuin } from '../src/world/Ruin.js';
 import * as THREE from 'three';
@@ -140,10 +141,10 @@ function roofing(slate) {
 }
 
 let buildingMaterials;
-const dyedBlankets=new Map();
+const dyedBlankets=new Map(),craftedWood=new Map();
 
 export class OpushkaVillage {
-    constructor(api, origin, {kind='castle',id=0,seed=20311,playerHome=null,playerBed=null}={}) {
+    constructor(api, origin, {kind='castle',id=0,seed=20311,playerHome=null,playerBed=null,playerDoor=null}={}) {
         this.api = api;
         this.origin = origin;
         this.kind=kind;
@@ -184,6 +185,20 @@ export class OpushkaVillage {
             this.homes=[home];
             this.makeBed(home,0,0);
             this.dyeBlanket(home.beds[0].blanket,'white');
+        }else if(playerDoor){
+            const home={...playerDoor,id:firstId,width:1.75,depth:.28};
+            this.homes=[home];
+            this.piece(home,'beam',-.84,1.12,0,.12,2.24,.22,{vertical:true});
+            this.piece(home,'beam',.84,1.12,0,.12,2.24,.22,{vertical:true});
+            this.piece(home,'beam',0,2.24,0,1.80,.12,.24);
+            this.door(home,0,0,.79,2.18,false);
+            let finish=craftedWood.get(playerDoor.block);
+            if(!finish){
+                finish=wardFaded(this.materials.wood.clone());
+                finish.color.setHex(BASE_COLORS[playerDoor.block]??0xe0b784);
+                craftedWood.set(playerDoor.block,finish);
+            }
+            this.doors[0].part.mesh.material=finish;
         }else this.homes = (playerHome?[playerHome]:houses).map((plan, n) => this.house(plan,firstId+n));
         this.townHomes=[];
         if(kind==='castle'){
@@ -197,10 +212,10 @@ export class OpushkaVillage {
             ground: (x,z,y) => this.floor(x,y-.37,z,api.ground(x,z), .07),
             blocked: (x,y,z) => this.collisionBoxes(x,x,z,z).some(b => y > b.minY && y < b.maxY),
         };
-        if(!playerHome&&!playerBed)this.trail();
+        if(!playerHome&&!playerBed&&!playerDoor)this.trail();
         this.makeIndex();
         this.routes=new TownRoutes(this.lanes,(a,b)=>this.routeBlocked(a,b));
-        this.batchBuildings();
+        if(!playerDoor)this.batchBuildings();
     }
 
     piece(home, material, x, y, z, sx, sy, sz, opts = {}) {
@@ -434,7 +449,7 @@ export class OpushkaVillage {
 
     touchDoor(point) {
         for(const door of this.doors){
-            if(door.part.broken||door.handle.getWorldPosition(new V3()).distanceToSquared(point)>=.29**2)continue;
+            if(door.part.broken||door.part.massHold||door.handle.getWorldPosition(new V3()).distanceToSquared(point)>=.29**2)continue;
             if(door.strongLocked&&performance.now()>(door.hintUntil||0)){
                 this.api.notify?.('Замок тронного зала открывается «Алохоморой Максима»');
                 this.api.sound?.('stoneHit',point);
@@ -448,7 +463,7 @@ export class OpushkaVillage {
     findDoor(origin,direction,range) {
         let best=null,dist=range;
         for(const door of this.doors){
-            if(door.part.broken)continue;
+            if(door.part.broken||door.part.massHold)continue;
             const target=door.handle.getWorldPosition(new V3()), delta=target.sub(origin);
             const d=delta.length();
             if(d>=dist || (d>.6&&direction.angleTo(delta)>1.1))continue;
@@ -467,7 +482,7 @@ export class OpushkaVillage {
     impulseDoors(origin,radius) {
         let moved=false;
         for(const door of this.doors){
-            if(door.part.broken||door.goal)continue;
+            if(door.part.broken||door.part.massHold||door.goal)continue;
             const latch=door.handle.getWorldPosition(new V3()),distance=latch.distanceTo(origin);
             if(distance>radius)continue;
             const wall=this.trace(origin,latch,0);
@@ -748,6 +763,11 @@ export class OpushkaVillage {
                 if(!list)this.cells.set(key,list=[]);
                 list.push(part);
             }
+        }
+        for(const {part} of this.doors){
+            const pivot=part.mesh.position,reach=part.mesh.geometry.parameters.width+.16;
+            this.siteBounds.expandByPoint(new V3(pivot.x-reach,part.bounds.min.y,pivot.z-reach));
+            this.siteBounds.expandByPoint(new V3(pivot.x+reach,part.bounds.max.y,pivot.z+reach));
         }
     }
 
@@ -1224,7 +1244,7 @@ export class OpushkaVillage {
         const ray = new THREE.Ray(a, delta.divideScalar(len));
         const box = new THREE.Box3(), point = new V3();
         for (const part of this.candidates(Math.min(a.x,b.x)-radius,Math.max(a.x,b.x)+radius,Math.min(a.z,b.z)-radius,Math.max(a.z,b.z)+radius)) {
-            if (part.broken) continue;
+            if (part.broken||part.massHold) continue;
             const hit = ray.intersectBox(box.copy(part.bounds).expandByScalar(radius), point);
             if (hit && (part.roof || part.precise)) {
                 const caster = new THREE.Raycaster(a, ray.direction, 0, len);
@@ -1243,7 +1263,7 @@ export class OpushkaVillage {
     solidAt(x, y, z, radius = 0.24) {
         if (!this.nearSite(x-radius,x+radius,z-radius,z+radius)) return false;
         for (const part of this.candidates(x-radius,x+radius,z-radius,z+radius)) {
-            if (part.broken || !part.solid) continue;
+            if (part.broken || part.massHold || !part.solid) continue;
             const { min, max } = part.bounds;
             if (x + radius > min.x && x - radius < max.x && z + radius > min.z && z - radius < max.z
                 && y + 1.6 > min.y && y + 0.11 < max.y && this.inFootprint(part,x,z,radius)) return true;
@@ -1255,7 +1275,7 @@ export class OpushkaVillage {
         if (!this.nearSite(loX,hiX,loZ,hiZ)) return [];
         const result = [];
         for (const part of this.candidates(loX,hiX,loZ,hiZ)) {
-            if (part.broken || !part.solid || part.roof) continue;
+            if (part.broken || part.massHold || !part.solid || part.roof) continue;
             const { min, max } = part.bounds;
             if (hiX < min.x || loX > max.x || hiZ < min.z || loZ > max.z) continue;
             if(!this.inFootprint(part,(loX+hiX)*.5,(loZ+hiZ)*.5,Math.max(hiX-loX,hiZ-loZ)*.5))continue;
@@ -1267,7 +1287,7 @@ export class OpushkaVillage {
     floor(x, y, z, base, reach = .38) {
         if (!this.nearSite(x,x,z,z)) return base;
         for (const part of this.candidates(x,x,z,z)) {
-            if (part.broken || part.roof) continue;
+            if (part.broken || part.massHold || part.roof) continue;
             const { min, max } = part.bounds, top = max.y;
             if (top <= y + reach && top > base && x >= min.x && x <= max.x && z >= min.z && z <= max.z&&this.inFootprint(part,x,z,0)) base = top;
         }
@@ -1277,7 +1297,7 @@ export class OpushkaVillage {
     blast(point, force, radius, visited, caster, block) {
         const alarm = new Set();
         for (const part of this.candidates(point.x-radius,point.x+radius,point.z-radius,point.z+radius)) {
-            if(part.broken||visited?.has(part)||block?.(part.mesh.position.x,part.mesh.position.y,part.mesh.position.z))continue;
+            if(part.broken||part.massHold||visited?.has(part)||block?.(part.mesh.position.x,part.mesh.position.y,part.mesh.position.z))continue;
             const shape=part.wallUnit&&part.footprint;
             let distance=part.bounds.distanceToPoint(point);
             if(shape){
@@ -1868,6 +1888,14 @@ export class OpushkaSettlements {
         return site.instance;
     }
 
+    addPlayerDoor(rec,state) {
+        const site={id:rec.id,kind:'door',x:rec.x,z:rec.z,seed:rec.id,playerDoor:rec};
+        this.sites.push(site);
+        this.open(site);
+        if(state)site.instance.restore(state);
+        return site.instance;
+    }
+
     removePlayerHome(site) {
         const town=site.instance,batches=new Set();
         for(const part of town.parts){
@@ -1893,7 +1921,7 @@ export class OpushkaSettlements {
     get people() { return this.active.flatMap(t=>t.people); }
 
     get homes() {
-        return this.sites.filter(site=>site.kind!=='bed').flatMap(site=>site.instance?.homes||[{
+        return this.sites.filter(site=>site.kind!=='bed'&&site.kind!=='door').flatMap(site=>site.instance?.homes||[{
             x:site.x+(site.kind==='castle'?CASTLE_PLAN.dx:0),z:site.z+(site.kind==='castle'?CASTLE_PLAN.dz:0),
             width:site.kind==='castle'?CASTLE_PLAN.width:14,depth:site.kind==='castle'?CASTLE_PLAN.depth:12,style:site.kind==='castle'?'castle':'cottage',
         }]);
