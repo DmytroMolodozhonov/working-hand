@@ -74,6 +74,7 @@ import { OpushkaIceCastle } from './opushka-ice-castle.js';
 import { OpushkaIceBridge } from './opushka-ice-bridge.js';
 import { OpushkaBridge } from './opushka-bridge.js';
 import { NAVIGARE_COST } from './opushka-navigare.js';
+import { OpushkaShips } from './opushka-ships.js';
 import { OpushkaBoats } from './opushka-boats.js';
 import { OpushkaBoards } from './opushka-boards.js';
 import { OpushkaMagicCastle } from './opushka-magic-castle.js';
@@ -217,6 +218,8 @@ export const SPELLS = {
     IceBridge: {ru:'Ice Bridge',kind:'context'},
     CreateBridge: {ru:'Create a Bridge',kind:'context'},
     CreateCastle: {ru:'Create a Castle',kind:'context'},
+    Unfurl: {ru:'Анфёрл',kind:'context'},
+    Furl: {ru:'Фёрл',kind:'context'},
     Navigare: {ru:'Navigare',kind:'context'},
     CreateBoat: {ru:'Create a Boat',kind:'context'},
     CreateBoard: {ru:'Create a Board',kind:'context'},
@@ -372,6 +375,7 @@ export class OpushkaSpells {
         this.magicCastle=new OpushkaMagicCastle(this);
         this.boards=new OpushkaBoards(this);
         this.boats=new OpushkaBoats(this);
+        this.ships=new OpushkaShips(this);
         this.beds=new OpushkaBeds(this);
         this.wards=new OpushkaHouseWards(this);
         this.cardilonLook=new CardilonLook({scene});
@@ -477,7 +481,7 @@ export class OpushkaSpells {
         if(spoken==='GroundShield'&&final&&!this.imperius?.busy&&this.massLevitation?.shield())return;
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima','IceBridge','IceCastle','CreateBridge','CreateFloor','CreateWall','CreateCeiling','BuildRoof','CreateDoor','CreateBoard','CreateBoat','Navigare','CreateCastle','CreateHouse','CreateBed','ChangeColor','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima','IceBridge','IceCastle','CreateBridge','CreateFloor','CreateWall','CreateCeiling','BuildRoof','CreateDoor','CreateBoard','CreateBoat','Navigare','Furl','Unfurl','CreateCastle','CreateHouse','CreateBed','ChangeColor','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -699,6 +703,11 @@ export class OpushkaSpells {
         }
         if(name==='CreateBed'){this.beds.cast();return;}
         if(name==='ChangeColor'){this.house.castColor(boost);return;}
+        if(name==='Furl'||name==='Unfurl'){
+            if(this.api.knows?.('Unfurl')===false)this.api.hud('Изучите заклинание «Фёрл / Анфёрл» со свитка');
+            else this.ships.cast(name);
+            return;
+        }
         if(name==='Navigare'){
             if(this.api.knows?.(name)===false){this.api.hud('Изучите Navigare со свитка');return;}
             const cost=this.noHarm?0:NAVIGARE_COST;
@@ -895,7 +904,7 @@ export class OpushkaSpells {
         }
         if(name==='WindMaxima'||S.kind==='vacuum'){
             const chest=this.api.player().pos.clone().add(new V3(0,1.14,0));
-            if(pointsUp(d)||pointsAtSelf(o,d,chest)){o=chest;d=new V3(0,1,0);}
+            if((pointsUp(d)||pointsAtSelf(o,d,chest))&&(name!=='WindMaxima'||!this.ships?.ray(o,d,56.7))){o=chest;d=new V3(0,1,0);}
         }
         if(S.kind==='impulse'){
             const chest=this.api.player().pos.clone().add(new V3(0,1.14,0));
@@ -1312,6 +1321,7 @@ export class OpushkaSpells {
             this.boats?.release();
             this.boats?.stopDrive();
             this.boards?.stopDrive();
+            this.ships?.stop();
             this.builder?.stop();
             if(this.waterStorm?.sayStop()==='mana')return true;
             this.electrum?.end(this._myId(),true);
@@ -1800,9 +1810,10 @@ export class OpushkaSpells {
             const scaled=point.clone().sub(origin).divideScalar(scale).add(origin);
             return windRingPush(origin,scaled)?.multiplyScalar(scale) || null;
         };
+        const ship=!radial&&this.ships?.wind(origin,direction,power,caster);
         const village=this.api.village?.();
         const door=radial?village?.impulseDoors(origin,radius):village?.windDoor(origin,direction);
-        this.applyAirPush(name,origin,caster,mine,force,WIND_BODY_K,1.25,door||radial);
+        this.applyAirPush(name,origin,caster,mine,force,WIND_BODY_K,1.25,door||radial||ship);
     }
 
     stepFireWindRings(dt) {
@@ -2186,6 +2197,7 @@ export class OpushkaSpells {
         this.magicCastle?.update(dt);
         this.boards?.update(dt);
         this.boats?.update(dt);
+        this.ships?.update(dt);
         this.beds?.update();
         this.wards?.update(dt);
         this.airBubble?.update(dt);

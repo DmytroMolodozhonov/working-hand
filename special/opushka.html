@@ -191,7 +191,7 @@ const wandHand=zns.set.config.leftHanded?'L':'R';
 const heroElement=normalizeElement(zns.set.config.hero?.element);
 let inventory=null,village=null,caveLoot=null,scrollReader=null,bookReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['CreateFloor','CreateWall','CreateCeiling','BuildRoof','CreateDoor','CreateBoard','CreateBoat','Navigare','CreateCastle','CreateHouse','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel','WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','IceBridge','IceCastle','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado','WaterPart','WaterVortexSuperMaxima']);
+const requiredScrolls=new Set(['CreateFloor','CreateWall','CreateCeiling','BuildRoof','CreateDoor','CreateBoard','CreateBoat','Navigare','Unfurl','CreateCastle','CreateHouse','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel','WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','IceBridge','IceCastle','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado','WaterPart','WaterVortexSuperMaxima']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,woodMessage:receiveWood,woodSync:syncWood,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -699,7 +699,11 @@ function seeMaterial(x,y,z){
   return part===BLOCK.WATER?BLOCK.AIR:part;
 }
 let originalHeights;
-function groundH(x,z,heights=HGT){return (Math.abs(x)<HM_HALF-2&&Math.abs(z)<HM_HALF-2)?heightTriangle(heights,HM_N,(x+HM_HALF)/HM_STEP,(z+HM_HALF)/HM_STEP):heightAnalytic(x,z);}
+function analyticSurface(x,z){
+  const y=heightAnalytic(x,z);
+  return heightAnalytic.sea?y+Math.min(0,y+1)*1.55:y;
+}
+function groundH(x,z,heights=HGT){return (Math.abs(x)<HM_HALF-2&&Math.abs(z)<HM_HALF-2)?heightTriangle(heights,HM_N,(x+HM_HALF)/HM_STEP,(z+HM_HALF)/HM_STEP):analyticSurface(x,z);}
 
 // tree arrays
 const VARIANTS=9; // 0-2 spruce, 3-4 pine, 5-7 birch, 8 sapling
@@ -713,7 +717,7 @@ async function genWorld(progress){
   for(let j=0;j<HM_N;j++){
     const z=-HM_HALF+j*HM_STEP;
     for(let i=0;i<HM_N;i++){const x=-HM_HALF+i*HM_STEP,k=j*HM_N+i;
-      const surface=heightAnalytic(x,z);
+      const surface=analyticSurface(x,z);
       HGT[k]=townGround(x,z,surface);
       HYD[k]=HGT[k]<0?waterCode():0;
       banks[k]=heightAnalytic.bank||heightAnalytic.beach?1:0;
@@ -1984,6 +1988,7 @@ function collide(p){
 }
 const joy={x:0,y:0,id:null,lookId:null,lx:0,ly:0};
 function updatePlayer(dt){
+  spells.ships?.carry(player);
   tickSlow(player,dt);
   let fx=0,fz=0;if(!AUTO){if(keys.KeyW||keys.ArrowUp)fz+=1;if(keys.KeyS||keys.ArrowDown)fz-=1;if(keys.KeyA||keys.ArrowLeft)fx-=1;if(keys.KeyD||keys.ArrowRight)fx+=1;}
   if(!AUTO){fx+=joy.x;fz+=-joy.y;}
@@ -2054,6 +2059,7 @@ function updatePlayer(dt){
   }
   const p=player.pos,oldX=p.x,oldZ=p.z,oldY=p.y,head=player.crouch?1.27:1.74;
   p.addScaledVector(player.vel,dt);collide(p);
+  spells.ships?.collide(p,head);
   if(magic&&Math.hypot(p.x-oldX,p.z-oldZ)>.001){
     const a=new V3(oldX,p.y+.85,oldZ),b=new V3(p.x,p.y+.85,p.z);
     if(spells._worldHit(a,b,.20)){
@@ -2082,9 +2088,10 @@ function updatePlayer(dt){
   const floorWithHouses=village?.floor(p.x,p.y,p.z,terrainOrIce)??terrainOrIce;
   const raisedGround=spells.breakthrough?.floor(p.x,p.y,p.z,floorWithHouses,.38)??floorWithHouses;
   const deck=spells.bridge?.floor(p.x,p.y,p.z,raisedGround)??raisedGround;
-  const solidGround=spells.massLevitation?.floor(p.x,p.y,p.z,deck)??deck;
+  const liftedGround=spells.massLevitation?.floor(p.x,p.y,p.z,deck)??deck;
+  const solidGround=spells.ships?.floor(p.x,p.z,p.y+(player.grounded?.38:.1),liftedGround)??liftedGround;
   spells.stepWaterWalk(dt,player);
-  const wets=waterAt(p.x,p.z),surfaceLevel=waterLevelAt(p.x,p.z);
+  const wets=!spells.ships?.dry(p)&&waterAt(p.x,p.z),surfaceLevel=waterLevelAt(p.x,p.z);
   const surface=spells.waterWalk&&wets&&(!caves?.tile(p.x,p.z)||caves.canStand(p.x,0,p.z,head)) ?
     waterFloor(surfaceLevel,p.y/.52) : null;
   const heldByWater=surface!=null&&surface>solidGround;
@@ -2136,6 +2143,7 @@ function updatePlayer(dt){
   if(beforeFly&&!player.flying)flightBoost=false;
   if(player.swimming){player.flying=false;wingFlight?.land();if(magic)spells.flySpell.flight.land('water');}
   }
+  player.shipDeck=player.grounded&&!board?.riding&&!boat?.riding?spells.ships?.deckAnchor(player.pos):null;
   player.landT=Math.max(0,player.landT-dt);
   const speed=Math.hypot(player.vel.x,player.vel.z);
   if(player.view==='first')player.faceYaw=ang(player.faceYaw,(player.camDrive?player.walkYaw:player.yaw)+Math.PI,1-Math.exp(-dt*12)); // (in the first person the body faces where you look: your arms are before you)
@@ -2772,7 +2780,8 @@ function animateMannequin(c,dt,speed,P){
     if(surf||seat)return P.pos.y;
     const base=caves?.floor(x,z,P.pos.y)??groundH(x,z);
     const withHouses=village?.floor(x,P.pos.y,z,base)??base;
-    const h=spells.breakthrough?.floor(x,P.pos.y,z,withHouses,.36)??withHouses;
+    const land=spells.breakthrough?.floor(x,P.pos.y,z,withHouses,.36)??withHouses;
+    const h=spells.ships?.floor(x,z,P.pos.y+.35,land)??land;
     return h>P.pos.y+0.6&&P.pos.y<groundH(P.pos.x,P.pos.z)-1.25?P.pos.y:h;
   };
   const g0=footFloor(P.pos.x,P.pos.z);const t=U.uTime.value;
@@ -3047,7 +3056,7 @@ function makePocket(){
       src.connect(gain).connect(this.context.destination);src.start();
     }};
   return new OpushkaInventory({main:wandHand,creative:CREATIVE,scene,renderer,rig:()=>charRig,player:()=>player,notify:gameNotify,
-    touch:(hand,pos)=>spells.boards?.touch(hand,pos)||spells.house?.touch(hand,pos)||spells.doors?.touch(hand,pos)||spells.iceCastle?.touch(pos)||spells.magicCastle?.touch(pos)||village?.touchDoor(pos)||caveLoot?.hand(hand,pos),reading:(hand)=>[scrollReader?.readingSide,bookReader?.readingSide].includes(hand==='L'?'left':'right'),
+    touch:(hand,pos)=>spells.ships?.touch(hand,pos)||spells.boards?.touch(hand,pos)||spells.house?.touch(hand,pos)||spells.doors?.touch(hand,pos)||spells.iceCastle?.touch(pos)||spells.magicCastle?.touch(pos)||village?.touchDoor(pos)||caveLoot?.hand(hand,pos),reading:(hand)=>[scrollReader?.readingSide,bookReader?.readingSide].includes(hand==='L'?'left':'right'),
     pay:(item,pos)=>spells.cauldrons?.deposit(item,pos)||spells.house?.deposit(item,pos)||village?.pay(item,pos),
     keepFlask:(pos)=>!!spells.cauldrons?.opening(pos,1.1),
     blocked:(x,y,z)=>surfaceDensity(x,y,z)>.02||!!village?.collisionBoxes(x,x,z,z).some(b=>y>b.minY&&y<b.maxY)||
@@ -4260,6 +4269,7 @@ function sceneSnapshot(){
     magicCastles:spells.magicCastle?.snapshot(),
     boards:spells.boards?.snapshot(),
     boats:spells.boats?.snapshot(),
+    ships:spells.ships?.snapshot(),
     wards:spells.wards?.snapshot(),
     homeSpawn:spells.house?.spawnId,
     homeSpawnBed:spells.house?.spawnBed,
@@ -4424,6 +4434,7 @@ async function init(){
     spells.magicCastle.restore(savedState?.magicCastles,savedState?.towns);
     spells.boards.restore(savedState?.boards);
     spells.boats.restore(savedState?.boats);
+    spells.ships.setup(WORLD_SEED,savedState?.ships);
     spells.wards.restore(savedState?.wards);
     const wardSamples=spells.wards.sampleModels();scene.add(...wardSamples);
     if(Number.isSafeInteger(savedState?.homeSpawn))spells.house.spawnId=savedState.homeSpawn;

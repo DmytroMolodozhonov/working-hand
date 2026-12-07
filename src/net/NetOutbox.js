@@ -44,8 +44,8 @@ export class NetOutbox {
         if(msg.t==='opserpent'&&!serpentPose&&msg.pose!==undefined)this.states.delete(stateKey(msg));
         const waterStormPose=msg.t==='opwaterstorm'&&Array.isArray(msg.s);
         if(msg.t==='opwaterstorm'&&msg.s===null)this.flushState(stateKey(msg));
-        const vesselAction=msg.t==='opboat'?msg.act:msg.t==='opboard'?msg.action:null;
-        const vesselPose=vesselAction==='pose'||vesselAction==='move'||vesselAction==='steer';
+        const vesselAction=msg.t==='opship'?msg.mode:msg.t==='opboat'?msg.act:msg.t==='opboard'?msg.action:null;
+        const vesselPose=vesselAction==='pose'||vesselAction==='move'||vesselAction==='steer'||vesselAction==='helm';
         const vesselKey=vesselAction?msg.t+':'+(msg.data?.id??msg.id):null;
         if(vesselKey&&!vesselPose)this.states.delete(vesselKey);
         if (SNAPSHOTS.has(msg.t) || serpentPose || waterStormPose || vesselPose || msg.t==='gv'&&msg.npc&&msg.ev==='earth') this.states.set(vesselPose?vesselKey:stateKey(msg), { msg, packets });

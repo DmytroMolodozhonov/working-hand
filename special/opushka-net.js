@@ -99,6 +99,7 @@ export class OpushkaNet {
             this.spells?.magicCastle?.sync(id,net);
             this.spells?.boards?.sync(id,net);
             this.spells?.boats?.sync(id,net);
+            this.spells?.ships?.sync(id,net);
             this.spells?.wards?.sync(id,net);
             this.spells?.massLevitation?.sync(id,net);
         });
@@ -367,6 +368,7 @@ export class OpushkaNet {
         if(m.t==='optornado'){this.spells?.tornado?.receive(m,net);return;}
         if(m.t==='opwaterpart'){this.spells?.waterPart?.receive(m,net);return;}
         if(m.t==='opwaterstorm'){this.spells?.waterStormSystem().receive(m,net);return;}
+        if(m.t==='opship'){this.spells?.ships?.receive(m,net);return;}
         if(m.t==='opboat'){this.spells?.boats?.receive(m,net);return;}
         if(m.t==='opboard'){this.spells?.boards?.receive(m,net);return;}
         if(m.t==='opmagiccastle'){this.spells?.magicCastle?.receive(m,net);return;}
