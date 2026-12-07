@@ -73,6 +73,7 @@ import { OpushkaBuilder } from './opushka-builder.js';
 import { OpushkaIceCastle } from './opushka-ice-castle.js';
 import { OpushkaIceBridge } from './opushka-ice-bridge.js';
 import { OpushkaBridge } from './opushka-bridge.js';
+import { OpushkaBoards } from './opushka-boards.js';
 import { OpushkaMagicCastle } from './opushka-magic-castle.js';
 import { OpushkaHouse } from './opushka-house.js';
 import { OpushkaBeds } from './opushka-beds.js';
@@ -214,6 +215,7 @@ export const SPELLS = {
     IceBridge: {ru:'Ice Bridge',kind:'context'},
     CreateBridge: {ru:'Create a Bridge',kind:'context'},
     CreateCastle: {ru:'Create a Castle',kind:'context'},
+    CreateBoard: {ru:'Create a Board',kind:'context'},
     CreateHouse: {ru:'Create a House',kind:'context'},
     CreateBed: {ru:'Создать кровать',kind:'context'},
     ChangeColor: {ru:'Change a color',kind:'context'},
@@ -364,6 +366,7 @@ export class OpushkaSpells {
         this.doors=new OpushkaDoors(this);
         this.house=new OpushkaHouse(this);
         this.magicCastle=new OpushkaMagicCastle(this);
+        this.boards=new OpushkaBoards(this);
         this.beds=new OpushkaBeds(this);
         this.wards=new OpushkaHouseWards(this);
         this.cardilonLook=new CardilonLook({scene});
@@ -469,7 +472,7 @@ export class OpushkaSpells {
         if(spoken==='GroundShield'&&final&&!this.imperius?.busy&&this.massLevitation?.shield())return;
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima','IceBridge','IceCastle','CreateBridge','CreateFloor','CreateWall','CreateCeiling','BuildRoof','CreateDoor','CreateCastle','CreateHouse','CreateBed','ChangeColor','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima','IceBridge','IceCastle','CreateBridge','CreateFloor','CreateWall','CreateCeiling','BuildRoof','CreateDoor','CreateBoard','CreateCastle','CreateHouse','CreateBed','ChangeColor','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -649,7 +652,7 @@ export class OpushkaSpells {
             }
             return;
         }
-        const building=name==='CreateFlask'||name==='CreateCauldron'||name==='CreateBridge'||name==='CreateHouse'||name==='ImproveHouse'||name==='CreateBed'||name==='CreateFloor'||name==='CreateWall'||name==='CreateCeiling'||name==='BuildRoof'||name==='CreateDoor'||name==='IceBridge'||name==='IceCastle'||name==='CreateCastle';
+        const building=name==='CreateFlask'||name==='CreateCauldron'||name==='CreateBridge'||name==='CreateHouse'||name==='ImproveHouse'||name==='CreateBed'||name==='CreateFloor'||name==='CreateWall'||name==='CreateCeiling'||name==='BuildRoof'||name==='CreateDoor'||name==='IceBridge'||name==='IceCastle'||name==='CreateCastle'||name==='CreateBoard';
         if(this.fireworks?.run&&(name==='Fireworks'||!mayCast('Fireworks',name,{isBuild:building}))){
             this.api.hud('🎆 Салют ещё идёт — «Стоп», чтобы закончить');
             return;
@@ -691,6 +694,11 @@ export class OpushkaSpells {
         }
         if(name==='CreateBed'){this.beds.cast();return;}
         if(name==='ChangeColor'){this.house.castColor(boost);return;}
+        if(name==='CreateBoard'){
+            if(this.api.knows?.(name)===false)this.api.hud('Изучите Create a Board по свитку или книге строительства');
+            else this.boards.cast();
+            return;
+        }
         if(name==='CreateCastle'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите Create a Castle со свитка');
             else this.magicCastle.cast();
@@ -1888,6 +1896,7 @@ export class OpushkaSpells {
         };
         const myId=this._myId(), net=this.api.net();
         if(!net?.isClient&&this.snowman?.push(push))affected=true;
+        if((name==='Wind'||name==='WindMaxima')&&this.boards?.wind(push,name))affected=true;
         for(const target of this._targets()){
             if(target.kind==='friend'||target.kind==='resident'&&target.id===caster||target.kind==='me'&&(mine||caster===myId)||target.kind==='pig'&&net?.isClient)continue;
             const force=push(target.c);
@@ -2155,6 +2164,7 @@ export class OpushkaSpells {
         const heldHouse=!!this.house?.job?.local;
         this.house?.update(dt);
         this.magicCastle?.update(dt);
+        this.boards?.update(dt);
         this.beds?.update();
         this.wards?.update(dt);
         this.airBubble?.update(dt);

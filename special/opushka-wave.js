@@ -259,6 +259,7 @@ export class OpushkaWave {
             if(!k||w.hit.has(who)||S._worldHit(point,target.c,0)||S._shieldHit(point,target.c,w.by))continue;
             w.hit.add(who);
             const v=wavePush(w,k),up=v.y,push=Math.hypot(v.x,v.z);
+            if((target.kind==='me'||target.kind==='friend')&&S.boards?.stableUnderWave(who,dir,push))continue;
             if(target.kind==='me')S.hurtMe(w.name,dir,w.by,{hp:0,push,up});
             if(target.kind==='friend')net?.sendTo(who,{t:'opwave',mode:'hit',from:'H',who,by:w.by,id:w.id,name:w.name,dir:dir.toArray(),up,push});
             if(target.kind==='resident')this.api.village().hit(target.npc,0,dir,w.by,{push,up,stun:this.catalog[w.name].stun,hostile:true});

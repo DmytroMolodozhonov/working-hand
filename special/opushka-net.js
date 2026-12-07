@@ -97,6 +97,7 @@ export class OpushkaNet {
             this.spells?.doors?.sync(id,net);
             this.spells?.iceCastle?.sync(id,net);
             this.spells?.magicCastle?.sync(id,net);
+            this.spells?.boards?.sync(id,net);
             this.spells?.wards?.sync(id,net);
             this.spells?.massLevitation?.sync(id,net);
         });
@@ -139,7 +140,7 @@ export class OpushkaNet {
         }
         this._others.length = 0;
         const now = performance.now();
-        for (const R of this.remotes.values()) {
+        for (const [id,R] of this.remotes) {
             if (!R.target) continue;
             const hidden=!!(R.st&256)||!!(R.st&64)&&!R.dead;
             R.tag.visible=!hidden;
@@ -158,6 +159,7 @@ export class OpushkaNet {
             P.vy = T.vy; P.grounded = T.g; P.crouch = T.c; P.airStyle = T.leap ? 'leap' : 'tuck'; P.view = T.third ? 'third' : 'first'; P.landT = T.landT;
             P.flying=!stale&&T.flying;
             P.airVortex=!stale&&T.airVortex;
+            P.surfboard=stale?null:this.spells?.boards?.rider(id);
             P.magicTilt=((stale?0:T.magicTilt)-(P.magicTilt||0))*k+(P.magicTilt||0);
             if (!was && P.grounded) P.justLanded = Math.min(-2, T.vyWas || -4);
             const speed = Math.hypot(P.vel.x, P.vel.z);
@@ -363,6 +365,7 @@ export class OpushkaNet {
         if(m.t==='optornado'){this.spells?.tornado?.receive(m,net);return;}
         if(m.t==='opwaterpart'){this.spells?.waterPart?.receive(m,net);return;}
         if(m.t==='opwaterstorm'){this.spells?.waterStormSystem().receive(m,net);return;}
+        if(m.t==='opboard'){this.spells?.boards?.receive(m,net);return;}
         if(m.t==='opmagiccastle'){this.spells?.magicCastle?.receive(m,net);return;}
         if(m.t==='opicecastle'){this.spells?.iceCastle?.receive(m,net);return;}
         if(m.t==='opicebridge'){this.spells?.iceBridge?.receive(m,net);return;}

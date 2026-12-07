@@ -44,7 +44,10 @@ export class NetOutbox {
         if(msg.t==='opserpent'&&!serpentPose&&msg.pose!==undefined)this.states.delete(stateKey(msg));
         const waterStormPose=msg.t==='opwaterstorm'&&Array.isArray(msg.s);
         if(msg.t==='opwaterstorm'&&msg.s===null)this.flushState(stateKey(msg));
-        if (SNAPSHOTS.has(msg.t) || serpentPose || waterStormPose || msg.t==='gv'&&msg.npc&&msg.ev==='earth') this.states.set(stateKey(msg), { msg, packets });
+        const boardPose=msg.t==='opboard'&&(msg.action==='pose'||msg.action==='move');
+        const boardKey=msg.t==='opboard'?'board:'+(msg.data?.id??msg.id):null;
+        if(boardKey&&!boardPose)this.states.delete(boardKey);
+        if (SNAPSHOTS.has(msg.t) || serpentPose || waterStormPose || boardPose || msg.t==='gv'&&msg.npc&&msg.ev==='earth') this.states.set(boardPose?boardKey:stateKey(msg), { msg, packets });
         else {
             if (this.events.length >= OUTBOX.MAX_EVENTS) { this.report?.('связь не успевает передавать игровые действия — соединение закрыто'); this.conn.close(); this.dispose(); return; }
             this.events.push({ packets, i: 0 });
