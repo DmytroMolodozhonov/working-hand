@@ -191,7 +191,7 @@ const wandHand=zns.set.config.leftHanded?'L':'R';
 const heroElement=normalizeElement(zns.set.config.hero?.element);
 let inventory=null,village=null,caveLoot=null,scrollReader=null,bookReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['CreateFloor','CreateWall','CreateCeiling','BuildRoof','CreateDoor','CreateBoard','CreateCastle','CreateHouse','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel','WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','IceBridge','IceCastle','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado','WaterPart','WaterVortexSuperMaxima']);
+const requiredScrolls=new Set(['CreateFloor','CreateWall','CreateCeiling','BuildRoof','CreateDoor','CreateBoard','CreateBoat','CreateCastle','CreateHouse','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel','WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','IceBridge','IceCastle','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado','WaterPart','WaterVortexSuperMaxima']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,woodMessage:receiveWood,woodSync:syncWood,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -2014,9 +2014,10 @@ function updatePlayer(dt){
   if(player.landT>0.1)target.multiplyScalar(0.4);
   const boardJump=joy.jump||!AUTO&&!!keys.Space,boardEdge=boardJump&&!player.boardJump;
   player.boardJump=boardJump;
-  const board=spells.boards?.playerStep(dt,{jump:boardEdge,edge:boardEdge,forward:fz,side:fx});
-  if(board?.jump)joy.jump=false;
-  if(board?.riding){
+  const boat=spells.boats?.playerStep(dt,boardEdge);
+  const board=boat?null:spells.boards?.playerStep(dt,{jump:boardEdge,edge:boardEdge,forward:fz,side:fx});
+  if(board?.jump||boat?.jump)joy.jump=false;
+  if(board?.riding||boat?.riding){
     wingFlight?.land();
   }else if(spells.waterVortex?.bubbles.holdPlayer(player,dt)){
     joy.jump=false;
@@ -2090,7 +2091,7 @@ function updatePlayer(dt){
   const g=heldByWater?surface:solidGround;
   const wasSwimming=player.swimming;
   player.swimming=!heldByWater&&!!wets&&outdoors<surfaceLevel-.73&&p.y<surfaceLevel-.60&&p.y>=outdoors-.25;
-  if(!away&&!spells.airVortex?.busy&&limbsSpeed(charRig)===1&&((!AUTO&&keys.Space&&!board?.jump)||joy.jump)&&player.grounded&&playing&&!player.locked&&player.landT<0.05&&!player.jumpPrep){player.jumpPrep=1e-4;joy.jump=false;}
+  if(!away&&!spells.airVortex?.busy&&limbsSpeed(charRig)===1&&((!AUTO&&keys.Space&&!board?.jump&&!boat?.jump)||joy.jump)&&player.grounded&&playing&&!player.locked&&player.landT<0.05&&!player.jumpPrep){player.jumpPrep=1e-4;joy.jump=false;}
   if(player.jumpPrep>0){player.jumpPrep+=dt;if(player.jumpPrep>=0.14){const hs=Math.hypot(player.vel.x,player.vel.z);player.jumpPrep=0;player.fallEntry=null;player.fallTop=player.pos.y;player.airStyle=hs>2.6?'leap':'tuck';player.vy=4.5+hs*0.12;player.grounded=false;audio.step(2,true);}}
   if(spells.airVortex?.step(dt,player,wets&&outdoors<surfaceLevel&&p.y>outdoors-.7?Math.max(g,surfaceLevel):g,head)){
     player.flying=false;
@@ -2140,6 +2141,8 @@ function updatePlayer(dt){
   if(player.view==='first')player.faceYaw=ang(player.faceYaw,(player.camDrive?player.walkYaw:player.yaw)+Math.PI,1-Math.exp(-dt*12)); // (in the first person the body faces where you look: your arms are before you)
   else if(speed>0.25)player.faceYaw=ang(player.faceYaw,Math.atan2(player.vel.x,player.vel.z),1-Math.exp(-dt*(player.grounded?7:2)));
   player.surfboard=board?.riding?spells.boards.rider(spells._myId()):null;
+  player.boatSeat=boat?.riding?{boat:boat.boat,seat:boat.seat}:null;
+  if(player.boatSeat)player.faceYaw=ang(player.faceYaw,boat.boat.yaw+Math.PI,1-Math.exp(-dt*11));
   if(player.surfboard)player.faceYaw=ang(player.faceYaw,player.boardYaw+Math.PI,1-Math.exp(-dt*11));
   if(mind?.mine)player.faceYaw=mind.mine.heroYaw;
   U.uPlayer.value.copy(player.pos);
@@ -2147,7 +2150,7 @@ function updatePlayer(dt){
   if(player.grounded)player.bob+=dt*speed*(run?2.1:2.4);
   if(player.view==='first'){
     charRoot.visible=!!charRig&&!charCustom&&!spells.me.burst;headSeen(false); // (the game's first person: you see your own body and arms, not your head)
-    const eye=(player.sleepHome ? .79 : 1.68)-(player.crouch&&!player.sleepHome?0.45:0)+(player.grounded?Math.sin(player.bob*2)*0.028*Math.min(speed,3)/1.65:0)-player.landT*0.6;
+    const eye=(player.sleepHome ? .79 : player.boatSeat ? 1.12 : 1.68)-(player.crouch&&!player.sleepHome?0.45:0)+(player.grounded?Math.sin(player.bob*2)*0.028*Math.min(speed,3)/1.65:0)-player.landT*0.6;
     // (the author 23.11: «когда бежал, на секунду увидел своё плечо»: running the body leans and the shoulders swing up to the eyes — the eye goes a
     //  little further forward the faster one moves, so the shoulder stays behind the near edge of the view)
     const fwdE=0.1+0.09*Math.min(speed/3,1)+(player.camDrive?0.04:0);
@@ -2764,9 +2767,9 @@ function animateMannequin(c,dt,speed,P){
   const air=spr(c.air,P.grounded||P.airVortex?0:1,dt,5,0.9);
   const run=clamp((speed-2.0)/2.4,0,1),move=clamp(speed/0.7,0,1);
   const stride=lerp(1.3,2.75,run)*lerp(1,0.75,crouch),beta=lerp(0.6,0.36,run);
-  const surf=P.surfboard;
+  const surf=P.surfboard,seat=P.boatSeat;
   const footFloor=(x,z)=>{
-    if(surf)return P.pos.y;
+    if(surf||seat)return P.pos.y;
     const base=caves?.floor(x,z,P.pos.y)??groundH(x,z);
     const withHouses=village?.floor(x,P.pos.y,z,base)??base;
     const h=spells.breakthrough?.floor(x,P.pos.y,z,withHouses,.36)??withHouses;
@@ -2780,7 +2783,7 @@ function animateMannequin(c,dt,speed,P){
   if(move<0.1&&P.grounded){c.idleT+=dt;c.shiftT-=dt;if(c.shiftT<=0){c.shiftTarget=(Math.random()<0.5?-1:1)*(0.012+Math.random()*0.02);c.shiftT=3+Math.random()*4;}}else{c.idleT=0;c.shiftTarget=0;}
   const shift=spr(c.shift,c.shiftTarget,dt,0.8,0.8);
   const sway=spr(c.sway,Math.sin(ph)*0.028*(1-run)*move*(1-crouch*0.5)*(1-air),dt,3,0.6);
-  const leanT=(P.sword?.lean||0)+lerp(0.03,0.24,run)*move+crouch*0.32+clamp(accF*0.035,-0.25,0.3)+prep*0.35+air*(leap?0.25:0.1)*(P.vy>0?1:0.5);
+  const leanT=(seat?.boat.pitch||0)+(P.sword?.lean||0)+lerp(0.03,0.24,run)*move+crouch*0.32+clamp(accF*0.035,-0.25,0.3)+prep*0.35+air*(leap?0.25:0.1)*(P.vy>0?1:0.5);
   const lean=spr(c.lean,leanT,dt,2.4,0.38);
   const roll=spr(c.roll,clamp(-turn*speed*0.035,-0.3,0.3),dt,2.2,0.45);
   const chestLag=spr(c.chestLag,lean,dt,1.6,0.3);
@@ -2794,8 +2797,8 @@ function animateMannequin(c,dt,speed,P){
   if(P.justLanded){c.hipsY.v+=clamp(P.justLanded,-9,0)*0.7;P.justLanded=0;
     for(const K of ['L','R']){const L=c.legs[K],s=K==='L'?1:-1;L.plant.copy(P.pos).addScaledVector(right,-s*0.12).addScaledVector(fwd,(s>0?0.08:-0.06)*(leap?1.5:0.5));L.plant.y=footFloor(L.plant.x,L.plant.z)+0.065;L.swing=false;}}
   const hy=P.grounded?spr(c.hipsY,hipTarget,dt,3.6,0.45):(c.hipsY.x=lerp(c.hipsY.x,hipTarget,1-Math.exp(-dt*25)),c.hipsY.v=0,c.hipsY.x);
-  B.hips.position.set(-(sway+shift),hy-P.pos.y,lerp(0,0.04,run)*move-crouch*0.05-prep*0.04);
-  const twist=Math.sin(ph)*lerp(0.09,0.15,run)*move*(1-air)+(P.sword?.turn||0);
+  B.hips.position.set(-(sway+shift),seat?.boat ? .16 : hy-P.pos.y,lerp(0,0.04,run)*move-crouch*0.05-prep*0.04);
+  const twist=(seat?0:Math.sin(ph))*lerp(0.09,0.15,run)*move*(1-air)+(P.sword?.turn||0);
   const hipE=[lean*0.35,twist,roll*0.5-Math.cos(ph)*0.035*move*(1-air)+shift*1.2];
   B.hips.quaternion.setFromEuler(_e.set(hipE[0],hipE[1],hipE[2],'YXZ'));
   const breathe=Math.sin(t*1.55);
@@ -2817,14 +2820,17 @@ function animateMannequin(c,dt,speed,P){
   const QcHips=new THREE.Quaternion().setFromEuler(_e.set(hipE[0],hipE[1],hipE[2],'YXZ'));
   const QcSpine=QcHips.clone().multiply(B.spine.quaternion),QcChest=QcSpine.clone().multiply(B.chest.quaternion);
   // ---------- legs ----------
-  const moving=P.grounded&&speed>0.25&&!surf;
+  const moving=P.grounded&&speed>0.25&&!surf&&!seat;
   const feet={};
   for(const K of ['L','R']){const L=c.legs[K],O=c.legs[K==='L'?'R':'L'];const s=K==='L'?1:-1;
     const side=right.clone().multiplyScalar(-s);   // points to this leg's own side
     const lateral=side.clone().multiplyScalar(lerp(0.105,0.09,run));
     const ground=(v)=>{v.y=footFloor(v.x,v.z)+0.065;return v;};
     let foot;
-    if(surf){
+    if(seat){
+      foot=P.pos.clone().addScaledVector(fwd,.43).addScaledVector(side,.14);
+      foot.y-=.32;L.plant.copy(foot);L.swing=false;L.landed=false;
+    }else if(surf){
       const paddling=surf.foot&&surf.foot!==(K==='L'?'left':'right');
       const stroke=paddling?Math.sin(t*6)*Math.min(1,speed/.5):0;
       foot=P.pos.clone().addScaledVector(fwd,K==='L'?.21:-.21).addScaledVector(side,paddling?.34:.12);
@@ -4253,6 +4259,7 @@ function sceneSnapshot(){
     iceCastles:spells.iceCastle?.snapshot(),
     magicCastles:spells.magicCastle?.snapshot(),
     boards:spells.boards?.snapshot(),
+    boats:spells.boats?.snapshot(),
     wards:spells.wards?.snapshot(),
     homeSpawn:spells.house?.spawnId,
     homeSpawnBed:spells.house?.spawnBed,
@@ -4416,6 +4423,7 @@ async function init(){
     spells.iceCastle.restore(savedState?.iceCastles,savedState?.towns);
     spells.magicCastle.restore(savedState?.magicCastles,savedState?.towns);
     spells.boards.restore(savedState?.boards);
+    spells.boats.restore(savedState?.boats);
     spells.wards.restore(savedState?.wards);
     const wardSamples=spells.wards.sampleModels();scene.add(...wardSamples);
     if(Number.isSafeInteger(savedState?.homeSpawn))spells.house.spawnId=savedState.homeSpawn;

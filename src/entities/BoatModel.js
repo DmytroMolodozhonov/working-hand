@@ -171,3 +171,22 @@ export function boatModel() {
     g.userData.boatMesh = m;
     return g;
 }
+
+/** Reveal the hull and fittings from the keel up while the boat is built. */
+export function revealBoat(b, k) {
+    const mesh = b.model.userData.boatMesh;
+    if (k >= 1) { if (b.revealMat) { mesh.material = b.revealMat.userData.base; b.revealMat.dispose(); b.revealMat = null; } return; }
+    if (!b.revealMat) {
+        const base = mesh.material, m = base.clone();
+        m.userData.base = base;
+        m.userData.U = { uK: { value: 0 } };
+        m.onBeforeCompile = (sh) => {
+            sh.uniforms.uK = m.userData.U.uK;
+            sh.vertexShader = 'varying float vBy;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBy = position.y + 0.2 * sin(position.z * 3.0) ;');
+            sh.fragmentShader = 'uniform float uK;\nvarying float vBy;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\nfloat edge = uK * 2.4 - vBy;\nif (edge < 0.0) discard;\ngl_FragColor.rgb += vec3(1.0, 0.85, 0.45) * (1.0 - smoothstep(0.0, 0.18, edge)) * 1.6;');
+        };
+        m.customProgramCacheKey = () => 'boat-reveal';
+        mesh.material = m; b.revealMat = m;
+    }
+    b.revealMat.userData.U.uK.value = k;
+}

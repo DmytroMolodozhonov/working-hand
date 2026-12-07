@@ -98,10 +98,11 @@ export class OpushkaNet {
             this.spells?.iceCastle?.sync(id,net);
             this.spells?.magicCastle?.sync(id,net);
             this.spells?.boards?.sync(id,net);
+            this.spells?.boats?.sync(id,net);
             this.spells?.wards?.sync(id,net);
             this.spells?.massLevitation?.sync(id,net);
         });
-        net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this.spells?.imperius?.disconnect(); this.spells?.massLevitation?.disconnect(); this.spells?.groundVortex?.disconnect(); this.spells?.waterVortex?.disconnect(); this.spells?.iceShards?.disconnect(); this.spells?.fireVortex?.disconnect(); this.spells?.fireSerpent?.disconnect(); this.spells?.waterPart?.disconnect(); this.spells?.waterStorm?.disconnect(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
+        net.on('disconnected', ({ reason }) => { this.spells?.axis?.reject(); this.spells?.powerReturn?.reject(); this.spells?.imperius?.disconnect(); this.spells?.massLevitation?.disconnect(); this.spells?.groundVortex?.disconnect(); this.spells?.waterVortex?.disconnect(); this.spells?.iceShards?.disconnect(); this.spells?.fireVortex?.disconnect(); this.spells?.fireSerpent?.disconnect(); this.spells?.waterPart?.disconnect(); this.spells?.waterStorm?.disconnect(); this.spells?.boats?.disconnect(); this._say('⚠️ ' + (reason || 'Связь потеряна') + ' — мир остаётся, можно вернуться в меню'); for (const id of [...this.remotes.keys()]) this._drop(id); });
         net.on('status', (t) => this._say('⚠️ ' + t));
         addEventListener('beforeunload', () => { try { net.sayGoodbye(); net.leave(); } catch (e) { /* ignore */ } });
         try {
@@ -160,6 +161,7 @@ export class OpushkaNet {
             P.flying=!stale&&T.flying;
             P.airVortex=!stale&&T.airVortex;
             P.surfboard=stale?null:this.spells?.boards?.rider(id);
+            P.boatSeat=!stale&&this.spells?.boats?.seatFor(id);
             P.magicTilt=((stale?0:T.magicTilt)-(P.magicTilt||0))*k+(P.magicTilt||0);
             if (!was && P.grounded) P.justLanded = Math.min(-2, T.vyWas || -4);
             const speed = Math.hypot(P.vel.x, P.vel.z);
@@ -365,6 +367,7 @@ export class OpushkaNet {
         if(m.t==='optornado'){this.spells?.tornado?.receive(m,net);return;}
         if(m.t==='opwaterpart'){this.spells?.waterPart?.receive(m,net);return;}
         if(m.t==='opwaterstorm'){this.spells?.waterStormSystem().receive(m,net);return;}
+        if(m.t==='opboat'){this.spells?.boats?.receive(m,net);return;}
         if(m.t==='opboard'){this.spells?.boards?.receive(m,net);return;}
         if(m.t==='opmagiccastle'){this.spells?.magicCastle?.receive(m,net);return;}
         if(m.t==='opicecastle'){this.spells?.iceCastle?.receive(m,net);return;}

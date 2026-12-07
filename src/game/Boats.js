@@ -20,7 +20,7 @@ import { worldPlayers } from './WorldPlayers.js';
  * it; in space, hell, a lake — it floats on any water; an old save — no boats in it (only the ports', made anew).
  */
 import * as THREE from 'three';
-import { boatModel, BOAT_DIM, BOAT_SEATS, boatHalfWidth } from '../entities/BoatModel.js';
+import { boatModel, revealBoat, BOAT_DIM, BOAT_SEATS, boatHalfWidth } from '../entities/BoatModel.js';
 import { TREE_KINDS, isWood, BLOCK, isCastleBlock } from '../world/Terrain.js';
 
 export const BOAT = {
@@ -184,7 +184,7 @@ export class Boats {
         const model = boatModel();
         g.scene.add(model);
         const b = { id: d.id, x: d.x, z: d.z, y: d.y ?? g.collision.groundY(d.x, d.z), yaw: d.yaw || 0, u: 0, vy: 0, st: d.st || 'float', seats: [null, null], drive: null, model, port: d.port || null, buildT: d.st === 'build' ? 0 : null, roll: 0, pitch: 0 };
-        if (b.st === 'build') { b.st = 'ground'; b.buildT = 0; this._reveal(b, 0); }
+        if (b.st === 'build') { b.st = 'ground'; b.buildT = 0; revealBoat(b, 0); }
         this.list.set(b.id, b);
         this._place(b, 0);
         if (broadcast) this._netSend({ t: 'btnew', b: { id: b.id, x: r3(b.x), z: r3(b.z), yaw: r3(b.yaw), build: b.buildT != null ? 1 : 0, port: b.port } }, true);
@@ -198,25 +198,6 @@ export class Boats {
         b.model.parent?.remove(b.model);
         if (b.revealMat) b.revealMat.dispose();
         this.list.delete(id);
-    }
-
-    /** The boat comes together from the keel up (`k` 0…1): a material of its own while it is built (then the shared one again). */
-    _reveal(b, k) {
-        const mesh = b.model.userData.boatMesh;
-        if (k >= 1) { if (b.revealMat) { mesh.material = b.revealMat.userData.base; b.revealMat.dispose(); b.revealMat = null; } return; }
-        if (!b.revealMat) {
-            const base = mesh.material, m = base.clone();
-            m.userData.base = base;
-            m.userData.U = { uK: { value: 0 } };
-            m.onBeforeCompile = (sh) => {
-                sh.uniforms.uK = m.userData.U.uK;
-                sh.vertexShader = 'varying float vBy;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBy = position.y + 0.2 * sin(position.z * 3.0) ;');
-                sh.fragmentShader = 'uniform float uK;\nvarying float vBy;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\nfloat edge = uK * 2.4 - vBy;\nif (edge < 0.0) discard;\ngl_FragColor.rgb += vec3(1.0, 0.85, 0.45) * (1.0 - smoothstep(0.0, 0.18, edge)) * 1.6;');
-            };
-            m.customProgramCacheKey = () => 'boat-reveal';
-            mesh.material = m; b.revealMat = m;
-        }
-        b.revealMat.userData.U.uK.value = k;
     }
 
     samples() { const m = boatModel(); return [m]; }
@@ -245,7 +226,7 @@ export class Boats {
     _build(b, dt) {
         b.buildT += dt;
         const k = Math.min(1, b.buildT / BOAT.BUILD_T);
-        this._reveal(b, k);
+        revealBoat(b, k);
         const g = this.game, fx = g.fx;
         if (fx && k < 1) for (let i = 0; i < 3; i++) { // (the shavings swirl in round it)
             const a = Math.random() * 6.28, r = 2 + Math.random() * 3;
