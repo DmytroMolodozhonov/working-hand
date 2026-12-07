@@ -191,7 +191,7 @@ const wandHand=zns.set.config.leftHanded?'L':'R';
 const heroElement=normalizeElement(zns.set.config.hero?.element);
 let inventory=null,village=null,caveLoot=null,scrollReader=null,bookReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['CreateHouse','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel','WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado','WaterPart','WaterVortexSuperMaxima']);
+const requiredScrolls=new Set(['CreateFloor','CreateHouse','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel','WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado','WaterPart','WaterVortexSuperMaxima']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,woodMessage:receiveWood,woodSync:syncWood,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -3027,10 +3027,14 @@ function makePocket(){
     touch:(hand,pos)=>spells.house?.touch(hand,pos)||village?.touchDoor(pos)||caveLoot?.hand(hand,pos),reading:(hand)=>[scrollReader?.readingSide,bookReader?.readingSide].includes(hand==='L'?'left':'right'),
     pay:(item,pos)=>spells.cauldrons?.deposit(item,pos)||spells.house?.deposit(item,pos)||village?.pay(item,pos),
     keepFlask:(pos)=>!!spells.cauldrons?.opening(pos,1.1),
-    blocked:(x,y,z)=>surfaceDensity(x,y,z)>.02||!!village?.collisionBoxes(x,x,z,z).some(b=>y>b.minY&&y<b.maxY),
+    blocked:(x,y,z)=>surfaceDensity(x,y,z)>.02||!!village?.collisionBoxes(x,x,z,z).some(b=>y>b.minY&&y<b.maxY)||
+      !!spells.bridge?.blocks(x,y,z,.05,.08),
     sound:(cue)=>SoundManager.prototype.playPocket.call(uiAudio,cue),disabled:()=>!playing||!!player.locked||!!charCustom,
     disarmed:()=>!!spells.me.wandOut,casting:()=>spells.shields.some(sh=>sh.by===spells._myId()&&!sh.dead),
-    floor:(x,z,y)=>{const base=caves?.floor(x,z,y)??groundH(x,z);return village?.floor(x,y,z,base)??base;},fit:(slot,item)=>{
+    floor:(x,z,y)=>{
+      const base=caves?.floor(x,z,y)??groundH(x,z),house=village?.floor(x,y,z,base)??base;
+      return spells.bridge?.floor(x,y,z,house)??house;
+    },fit:(slot,item)=>{
       if(slot==='robe'){
         charRig.colors.coat.value.setHex(item?.color||charRig.profile.coat);
         charRig.hat?.material.color.copy(charRig.colors.coat.value);
@@ -3086,7 +3090,7 @@ function makeBookReader(){
       heldOf(kind){
         for(const side of ['left','right']){
           const h=held(side);
-          if(h?.item.kind!==kind||kind==='book'&&!h.item.ward)continue;
+          if(h?.item.kind!==kind)continue;
           if(kind==='book'&&h.model.parent!==scene)scene.attach(h.model);
           return {...h,side};
         }

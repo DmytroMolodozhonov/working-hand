@@ -49,13 +49,19 @@ test('the complete English Hellfire incantation is recognized as one phrase', ()
     }
 });
 
-test('Create a Bed accepts the complete incantation in English and Russian', () => {
+test('building spells accept their complete incantations', () => {
     for (const phrase of ['Create a Bed', 'Создай кровать', 'Криейт э бед']) {
         const result = spellPhrase(phrase);
         assert.equal(result.name, 'CreateBed', phrase);
         assert.equal(result.ok, true, phrase);
     }
+    for(const phrase of ['Create a Floor','Криейт э флор']){
+        const result=spellPhrase(phrase);
+        assert.equal(result.name,'CreateFloor',phrase);
+        assert.equal(result.ok,true,phrase);
+    }
     assert.equal(spellPhrase('Yesterday I said create a bed').ok, false);
+    assert.equal(spellPhrase('Yesterday I said create a floor').ok, false);
 });
 
 test('Water Vortex Super Maxima keeps every word of the English incantation', () => {

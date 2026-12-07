@@ -10,9 +10,9 @@ const name='CreateBridge',half=.5;
 const colors={
     [BLOCK.COBBLE]:0x817970,[BLOCK.BRICK]:0xa07861,[BLOCK.STONE]:0x7d7b77,
     [BLOCK.PLANKS]:0xa18457,[BLOCK.PLANKS_DARK]:0x736148,
-    [BLOCK.GRASS]:0x716650,[BLOCK.DIRT]:0x705943,[BLOCK.SAND]:0xa48a60,[BLOCK.SNOW]:0xc3c6bf,
+    [BLOCK.ICE]:0xaad9e5,[BLOCK.GRASS]:0x716650,[BLOCK.DIRT]:0x705943,[BLOCK.SAND]:0xa48a60,[BLOCK.SNOW]:0xc3c6bf,
 };
-const pack=c=>[c.x,c.y,c.z,c.material,c.shape,c.hp];
+
 const keyOf=(x,y,z)=>x+':'+Math.round(y*1000)+':'+z;
 const vec=value=>Array.isArray(value)&&value.length===3&&value.every(Number.isFinite);
 
@@ -39,6 +39,7 @@ export class OpushkaBridge {
         this.spells=spells;
         this.api=spells.api;
         this.cells=new Map();
+        this.ice=new Set();
         this.bins=new Map();
         this.jobs=[];
         this.batches=new Map();
@@ -160,6 +161,7 @@ export class OpushkaBridge {
 
     update(dt) {
         this.clock+=dt;
+        if(this.ice.size)this.melt();
         const net=this.api.net();
         if(this.pending&&(!net?.isClient||this.clock>=this.pending.until))this.refund();
         if(!net?.isClient&&this.jobs.length)this.grow(dt,net);
@@ -180,7 +182,7 @@ export class OpushkaBridge {
                 if(cell.at>job.age)return true;
                 if(bodies.some(body=>this.occupied(cell,body))){cell.wait+=dt;return cell.wait<BRIDGE.WAIT;}
                 if(this.api.wallWorld.blocked(cell.x,cell.y+.22,cell.z))return false;
-                if(this.add(cell))made.push(pack(cell));
+                if(this.add(cell))made.push(this.pack(cell));
                 return false;
             });
         }
@@ -197,17 +199,40 @@ export class OpushkaBridge {
     add(c) {
         const key=keyOf(c.x,c.y,c.z);
         if(this.cells.has(key))return false;
-        const cell={x:c.x,y:c.y,z:c.z,shape:c.shape,material:c.material,hp:c.hp,key};
+        const cell={x:c.x,y:c.y,z:c.z,shape:c.shape,material:c.material,hp:c.hp,key,until:c.until};
         const bin=c.x+':'+c.z;
         if(!this.bins.has(bin))this.bins.set(bin,new Set());
         this.bins.get(bin).add(cell);this.cells.set(key,cell);this.dirty=true;
+        if(cell.until!=null)this.ice.add(cell);
         return true;
+    }
+
+    pack(c) {
+        const row=[c.x,c.y,c.z,c.material,c.shape,c.hp];
+        if(c.until!=null)row.push(Math.max(.001,c.until-this.clock));
+        return row;
+    }
+
+    placeFloor(cell) {
+        if(!this.add(cell))return false;
+        this.api.net()?.send({t:'opbridge',mode:'cells',add:[this.pack(cell)]});
+        return true;
+    }
+
+    melt() {
+        const gone=[];
+        for(const cell of this.ice){
+            if(this.clock<cell.until)continue;
+            this.remove(cell);
+            if(!this.api.net()?.isClient)gone.push(cell.key);
+        }
+        for(let i=0;i<gone.length;i+=100)this.api.net()?.send({t:'opbridge',mode:'cells',gone:gone.slice(i,i+100),melt:true});
     }
 
     remove(cell) {
         const bin=cell.x+':'+cell.z,list=this.bins.get(bin);
         list.delete(cell);if(!list.size)this.bins.delete(bin);
-        this.cells.delete(cell.key);this.dirty=true;
+        this.cells.delete(cell.key);this.ice.delete(cell);this.dirty=true;
     }
 
     draw() {
@@ -286,7 +311,7 @@ export class OpushkaBridge {
                 if(distance>=radius||block?.(x,c.y+.35,z))continue;
                 c.hp-=force*(1-distance/radius);
                 if(c.hp<=0){this.remove(c);gone.push(c.key);this.fragment(c,p);}
-                else changed.push(pack(c));
+                else changed.push(this.pack(c));
             }
         }
         if(gone.length&&!this.jobs.length){
@@ -336,17 +361,17 @@ export class OpushkaBridge {
     restore(rows) {
         if(!Array.isArray(rows))return;
         for(const row of rows){
-            if(!Array.isArray(row)||row.length!==6||!row.every(Number.isFinite))continue;
-            const [x,y,z,material,shape,hp]=row;
+            if(!Array.isArray(row)||(row.length!==6&&row.length!==7)||!row.every(Number.isFinite))continue;
+            const [x,y,z,material,shape,hp,life]=row;
             if(!Number.isSafeInteger(x)||!Number.isSafeInteger(z)||Math.abs(x)>620||Math.abs(z)>620||Math.abs(y)>350||
-                !Number.isInteger(material)||!Number.isInteger(shape)||shape<0||shape>SHAPE.RAMP_NZ||hp<=0||hp>4)continue;
+                !Number.isInteger(material)||!Number.isInteger(shape)||shape<0||shape>SHAPE.RAMP_NZ||hp<=0||hp>4||life!=null&&(material!==BLOCK.ICE||life<=0||life>1440))continue;
             const existing=this.cells.get(keyOf(x,y,z));
             if(existing)existing.hp=Math.min(existing.hp,hp);
-            else this.add({x,y,z,material,shape,hp});
+            else this.add({x,y,z,material,shape,hp,until:life==null?undefined:this.clock+life});
         }
     }
 
-    snapshot() { return [...this.cells.values()].map(pack); }
+    snapshot() { return [...this.cells.values()].map(c=>this.pack(c)); }
 
     receive(m,net) {
         const {spells:S,api}=this;
@@ -376,7 +401,7 @@ export class OpushkaBridge {
         if(Array.isArray(m.add)&&m.add.length<=100)this.restore(m.add);
         if(Array.isArray(m.gone)&&m.gone.length<=100)for(const key of m.gone){
             const c=this.cells.get(key);
-            if(c){this.remove(c);this.fragment(c,vec(m.p)?new Vector3(...m.p):new Vector3(c.x,c.y,c.z));}
+            if(c){this.remove(c);if(!m.melt)this.fragment(c,vec(m.p)?new Vector3(...m.p):new Vector3(c.x,c.y,c.z));}
         }
     }
 
