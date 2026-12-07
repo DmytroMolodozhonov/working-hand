@@ -1,5 +1,6 @@
 import { BoxGeometry, BufferGeometry, Color, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Vector3 } from 'three';
 import { BLOCK, BASE_COLORS } from '../src/world/Terrain.js';
+import { ICE_BLOCK } from '../src/world/IceCastle.js';
 import { BRIDGE, aroundBlocks, bridgeExtra, bridgeHint, bridgePlan } from '../src/game/Bridge.js';
 import { SHAPE, cornerHeights, shapeTop } from '../src/world/BlockShapes.js';
 import { SPELL_COST } from '../src/game/SpellCosts.js';
@@ -12,7 +13,9 @@ const panel=shape=>shape===PANEL_X||shape===PANEL_Z;
 const halfX=shape=>shape===PANEL_Z?thin:half;
 const halfZ=shape=>shape===PANEL_X?thin:half;
 const footprint=(cell,x,z,r=0)=>Math.abs(cell.x-x)<=halfX(cell.shape)+r&&Math.abs(cell.z-z)<=halfZ(cell.shape)+r;
+const iceMaterials=new Set([BLOCK.ICE,...Object.values(ICE_BLOCK)]);
 const colors={
+    [ICE_BLOCK.WALL]:0x75b8ce,[ICE_BLOCK.FLOOR]:0x9dd5e9,[ICE_BLOCK.GLOW]:0xc6f3fc,[ICE_BLOCK.DARK]:0x4f91ac,
     [BLOCK.COBBLE]:0x817970,[BLOCK.BRICK]:0xa07861,[BLOCK.STONE]:0x7d7b77,
     [BLOCK.PLANKS]:0xa18457,[BLOCK.PLANKS_DARK]:0x736148,
     [BLOCK.ICE]:0xaad9e5,[BLOCK.GRASS]:0x716650,[BLOCK.DIRT]:0x705943,[BLOCK.SAND]:0xa48a60,[BLOCK.SNOW]:0xc3c6bf,
@@ -199,13 +202,13 @@ export class OpushkaBridge {
     occupied(cell,body) {
         const p=body.base||body.pg?.pos||body.c;
         return p&&footprint(cell,p.x,p.z,body.r)&&
-            p.y<cell.y+scaledTop(cell.shape,.5,.5)-.015&&p.y+(body.h||.8)>cell.y+.025;
+            p.y<this.top(cell,p.x,p.z)-.015&&p.y+(body.h||.8)>this.bottom(cell,p.x,p.z)+.025;
     }
 
     add(c) {
         const key=keyOf(c.x,c.y,c.z);
         if(this.cells.has(key))return false;
-        const cell={x:c.x,y:c.y,z:c.z,shape:c.shape,material:c.material,hp:c.hp,key,until:c.until};
+        const cell={x:c.x,y:c.y,z:c.z,shape:c.shape,material:c.material,hp:c.hp,key,until:c.until,sx:c.sx||0,sz:c.sz||0};
         const bin=c.x+':'+c.z;
         if(!this.bins.has(bin))this.bins.set(bin,new Set());
         this.bins.get(bin).add(cell);this.cells.set(key,cell);this.dirty=true;
@@ -215,14 +218,19 @@ export class OpushkaBridge {
 
     pack(c) {
         const row=[c.x,c.y,c.z,c.material,c.shape,c.hp];
-        if(c.until!=null)row.push(Math.max(.001,c.until-this.clock));
+        const life=c.until==null?0:Math.max(.001,c.until-this.clock),sx=c.sx||0,sz=c.sz||0;
+        if(sx||sz)row.push(life,sx,sz);
+        else if(life)row.push(life);
         return row;
     }
 
-    placeBuild(cell) {
-        if(!this.add(cell))return false;
-        this.api.net()?.send({t:'opbridge',mode:'cells',add:[this.pack(cell)]});
-        return true;
+    placeBuild(cell) { return this.placeBuilds([cell])>0; }
+
+    placeBuilds(cells) {
+        const placed=[];
+        for(const cell of cells)if(this.add(cell))placed.push(this.pack(cell));
+        for(let i=0;i<placed.length;i+=100)this.api.net()?.send({t:'opbridge',mode:'cells',add:placed.slice(i,i+100)});
+        return placed.length;
     }
 
     melt() {
@@ -260,7 +268,9 @@ export class OpushkaBridge {
             mesh.count=items.length;
             for(let i=0;i<items.length;i++){
                 const c=items[i],grain=Math.sin(c.x*67.3+c.z*53.9+c.y*7.2);
-                mesh.setMatrixAt(i,matrix.makeTranslation(c.x,c.y,c.z));
+                if(c.sx||c.sz)matrix.set(1,0,0,c.x,c.sx,1,c.sz,c.y,0,0,1,c.z,0,0,0,1);
+                else matrix.makeTranslation(c.x,c.y,c.z);
+                mesh.setMatrixAt(i,matrix);
                 tint.setHex(colors[c.material]??BASE_COLORS[c.material]??0x897d69).multiplyScalar(.95+.055*grain);
                 mesh.setColorAt(i,tint);
             }
@@ -268,7 +278,9 @@ export class OpushkaBridge {
         }
     }
 
-    top(c,x,z) {return c.y+scaledTop(c.shape,x-c.x+half,z-c.z+half);}
+    bottom(c,x,z) {return c.y+(c.sx||0)*(x-c.x)+(c.sz||0)*(z-c.z);}
+
+    top(c,x,z) {return this.bottom(c,x,z)+scaledTop(c.shape,x-c.x+half,z-c.z+half);}
 
     floor(x,y,z,base,step=.38) {
         for(const c of this.bins.get(Math.round(x)+':'+Math.round(z))||[]){
@@ -282,7 +294,7 @@ export class OpushkaBridge {
     solidCell(x,y,z,r,h) {
         for(let i=Math.ceil(x-r-half);i<=x+r+half;i++)for(let j=Math.ceil(z-r-half);j<=z+r+half;j++)
             for(const c of this.bins.get(i+':'+j)||[])
-                if(footprint(c,x,z,r)&&y<this.top(c,x,z)-.035&&y+h>c.y+.035)return c;
+                if(footprint(c,x,z,r)&&y<this.top(c,x,z)-.035&&y+h>this.bottom(c,x,z)+.035)return c;
         return null;
     }
 
@@ -297,8 +309,10 @@ export class OpushkaBridge {
             for(let x=Math.ceil(loX-half);x<=hiX+half;x++)for(let z=Math.ceil(loZ-half);z<=hiZ+half;z++)
                 for(const c of this.bins.get(x+':'+z)||[])columns.push(c);
         }
-        return columns.map(c=>({minX:c.x-halfX(c.shape),maxX:c.x+halfX(c.shape),minY:c.y,
-            maxY:c.y+scaledTop(c.shape,.5,.5),minZ:c.z-halfZ(c.shape),maxZ:c.z+halfZ(c.shape)}));
+        return columns.map(c=>{
+            const x=halfX(c.shape),z=halfZ(c.shape),rise=Math.abs(c.sx)*x+Math.abs(c.sz)*z;
+            return {minX:c.x-x,maxX:c.x+x,minY:c.y-rise,maxY:c.y+rise+scaledTop(c.shape,.5,.5),minZ:c.z-z,maxZ:c.z+z};
+        });
     }
 
     trace(a,b,r) {
@@ -309,12 +323,13 @@ export class OpushkaBridge {
             const cell=this.solidCell(p.x,p.y-r,p.z,r,r*2+.018);
             if(!cell)continue;
             const normal=new Vector3(0,1,0),prev=a.clone().lerp(b,(i-1)/n);
-            if(prev.y+r<=cell.y+.035)normal.y=-1;
+            if(prev.y+r<=this.bottom(cell,prev.x,prev.z)+.035)normal.set(cell.sx||0,-1,cell.sz||0).normalize();
             else if(panel(cell.shape)&&prev.y-r<cell.y+.965){
                 normal.y=0;
                 if(cell.shape===PANEL_X)normal.z=a.z<b.z?-1:1;
                 else normal.x=a.x<b.x?-1:1;
             }
+            else if(cell.sx||cell.sz)normal.set(-cell.sx,1,-cell.sz).normalize();
             return {kind:'bridge',t:i/n,p:p.clone(),n:normal};
         }
         return null;
@@ -388,13 +403,13 @@ export class OpushkaBridge {
     restore(rows) {
         if(!Array.isArray(rows))return;
         for(const row of rows){
-            if(!Array.isArray(row)||(row.length!==6&&row.length!==7)||!row.every(Number.isFinite))continue;
-            const [x,y,z,material,shape,hp,life]=row;
+            if(!Array.isArray(row)||(row.length!==6&&row.length!==7&&row.length!==9)||!row.every(Number.isFinite))continue;
+            const [x,y,z,material,shape,hp,life,sx=0,sz=0]=row;
             if(!Number.isSafeInteger(x)||!Number.isSafeInteger(z)||Math.abs(x)>620||Math.abs(z)>620||Math.abs(y)>350||
-                !Number.isInteger(material)||!Number.isInteger(shape)||shape<0||shape>SHAPE.RAMP_NZ&&!panel(shape)||hp<=0||hp>4||life!=null&&(material!==BLOCK.ICE||life<=0||life>1440))continue;
+                !Number.isInteger(material)||!Number.isInteger(shape)||shape<0||shape>SHAPE.RAMP_NZ&&!panel(shape)||hp<=0||hp>4||life!=null&&(!iceMaterials.has(material)||life<0||life>2880)||Math.abs(sx)>6||Math.abs(sz)>6)continue;
             const existing=this.cells.get(keyOf(x,y,z));
             if(existing)existing.hp=Math.min(existing.hp,hp);
-            else this.add({x,y,z,material,shape,hp,until:life==null?undefined:this.clock+life});
+            else this.add({x,y,z,material,shape,hp,until:life?this.clock+life:undefined,sx,sz});
         }
     }
 

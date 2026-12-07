@@ -361,6 +361,7 @@ export class OpushkaNet {
         if(m.t==='optornado'){this.spells?.tornado?.receive(m,net);return;}
         if(m.t==='opwaterpart'){this.spells?.waterPart?.receive(m,net);return;}
         if(m.t==='opwaterstorm'){this.spells?.waterStormSystem().receive(m,net);return;}
+        if(m.t==='opicebridge'){this.spells?.iceBridge?.receive(m,net);return;}
         if(m.t==='opfloor'){this.spells?.builder?.receive(m,net);return;}
         if(m.t==='opbridge'){this.spells?.bridge?.receive(m,net);return;}
         if(m.t==='opdoor'){this.spells?.doors?.receive(m,net);return;}

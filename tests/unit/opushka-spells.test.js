@@ -8,6 +8,7 @@ import { pressSurface } from '../../special/opushka-drawdown.js';
 import { OpushkaBridge } from '../../special/opushka-bridge.js';
 import { BLOCK } from '../../src/world/Terrain.js';
 import { SHAPE } from '../../src/world/BlockShapes.js';
+import { ICE_BLOCK } from '../../src/world/IceCastle.js';
 import { OpushkaFlasks } from '../../special/opushka-flasks.js';
 import { OpushkaCauldrons } from '../../special/opushka-cauldrons.js';
 import { OpushkaAirBubble } from '../../special/opushka-air-bubble.js';
@@ -45,6 +46,22 @@ test('destroying a ceiling removes its disconnected panels from both worlds', ()
     host.blast(new Vector3(0, 4.35, 0), 2.2, 2.5);
     assert.deepEqual(host.snapshot().map(row => row[0]), [20, 21]);
     assert.deepEqual(guest.snapshot(), host.snapshot());
+});
+
+test('ice decking keeps its slope and warm or cold lifetime through a snapshot', () => {
+    const world = () => ({ scene: new Scene(), net: () => null });
+    const bridge = new OpushkaBridge({ api: world() });
+    const ice = { y: 2, z: 0, hp: 2, material: ICE_BLOCK.FLOOR, shape: SHAPE.SLAB, sx: .4, sz: 0 };
+    bridge.add({ ...ice, x: 0, until: 2500 });
+    bridge.add({ ...ice, x: 2 });
+    const restored = new OpushkaBridge({ api: world() });
+    restored.restore(bridge.snapshot());
+    assert.deepEqual(restored.snapshot(), bridge.snapshot());
+    assert(Math.abs(restored.floor(.35, 2.4, 0, -2) - 2.48) < 1e-6);
+    assert.equal(restored.solidCell(.35, 2.22, 0, 0, .1)?.material, ICE_BLOCK.FLOOR);
+    restored.clock = 2501;
+    restored.melt();
+    assert.deepEqual(restored.snapshot().map(row => row[0]), [2]);
 });
 
 test('Gods shield holds an area hit and lets only the unpaid portion of a divine blow through', () => {
