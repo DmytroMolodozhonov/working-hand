@@ -66,6 +66,7 @@ export class OpushkaNet {
             net.sendTo(id, { t: 'tod', k: this.api.tod() });
             this.api.loot?.()?.sync(id);
             this.api.sandSync?.(id);
+            this.api.woodSync?.(id);
             this.api.drawdownSync?.(id);
             this.api.ruinSync?.(id);
             this.spells?.cauldrons?.sync(id);
@@ -231,6 +232,10 @@ export class OpushkaNet {
         if (m.t?.startsWith('oploot-')) {
             const request=['oploot-ask','oploot-gem','oploot-take'].includes(m.t);
             if (net.isHost ? request : m.from==='H'&&!request) this.api.loot?.()?.message(m);
+            return;
+        }
+        if(m.t?.startsWith('opwood-')){
+            if(net.isHost||m.from==='H')this.api.woodMessage?.(m);
             return;
         }
         if (m.t?.startsWith('opsand-')) {

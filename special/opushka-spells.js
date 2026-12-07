@@ -781,7 +781,7 @@ export class OpushkaSpells {
             return;
         }
         if(water){this.castWaterball(name,boost);return;}
-        if ((this.me.wandOut || this.api.wandHeld?.() === false) && !building && S.kind !== 'shield' && S.kind!=='fireFlower' && !(this.noHarm&&name==='Fireworks') && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
+        if ((this.me.wandOut || this.api.wandHeld?.() === false) && !building && S.kind!=='gather' && S.kind !== 'shield' && S.kind!=='fireFlower' && !(this.noHarm&&name==='Fireworks') && !['Nox','Up','Stand','Stop'].includes(name)) { this.api.hud('🪄 Палочки нет в руке — подберите её'); return; }
         if (this.api.knows?.(name) === false) { this.api.hud('Сначала изучите это заклинание со свитка'); return; }
         if(name==='Spiralis'){this.whirl.cast();return;}
         if(building){
@@ -841,6 +841,12 @@ export class OpushkaSpells {
             }
         }
         if (S.kind === 'gather') {
+            if(!this.api.wandHeld?.()&&this.api.armsLive()){
+                const main=this.api.wandHand?.()||'R',off=main==='L'?'R':'L';
+                const hand=this.waterGrip(this.api.armRaised(main)?main:off);
+                if(!hand){this.api.hud('Поднимите руку и укажите на дерево или песок');return;}
+                o=hand.p;d=hand.d;
+            }
             if (this.api.gather?.(o, d, cost)) this.sound('cast', o, .5);
             return;
         }

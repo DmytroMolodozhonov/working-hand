@@ -163,7 +163,7 @@ import { fallEntry, playerFallDamage } from '../src/game/PlayerFallRules.js';
 import { STACK } from '../src/game/Inventory.js';
 import { inRuin, RUIN } from '../src/world/Ruin.js';
 import { GV, liftable, lifted } from '../src/game/GroundVortexRules.js';
-import { BLOCK, MIN_LAYER } from '../src/world/Terrain.js';
+import { BLOCK, MIN_LAYER, BASE_COLORS } from '../src/world/Terrain.js';
 import { scrollKey, teachKey } from '../src/game/SpellBook.js';
 import { caveSediment } from './opushka-flourish.js';
 import { loadWorld, newWorldId, putWorld } from '../src/game/WorldSave.js';
@@ -184,6 +184,7 @@ import { SoundManager } from '../src/audio/SoundManager.js';
 import { OpushkaFlight } from './opushka-flight.js';
 import { caveGeometry, terrainIndex, waterGeometry } from './opushka-mesh.js';
 import { axisPresetPhase, axisSun } from './opushka-axis.js';
+import { inWard, mayPass } from '../src/game/HouseWards.js';
 import { addWardFogUniforms, wardVegetationShader } from './opushka-ward-fade.js';
 const zns = new ZnsArms(); window.__znsArms = zns;
 const wandHand=zns.set.config.leftHanded?'L':'R';
@@ -193,14 +194,14 @@ const learnedScrolls=new Set();
 const requiredScrolls=new Set(['CreateHouse','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel','WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado','WaterPart','WaterVortexSuperMaxima']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
-  sandMessage:receiveSand,sandSync:syncSand,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
+  sandMessage:receiveSand,sandSync:syncSand,woodMessage:receiveWood,woodSync:syncWood,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
   remoteFall:(rig,pos,pose,blend)=>applyLimpPose(rig,RP,pos,pose,blend),stand:standLimp,
   animateAvatar: (r, dt, sp, P) => animateAvatar(r, dt, sp, P), get pigs() { return pigs; }, groundH: (x, z) => groundH(x, z),
   setTod: (k) => setTod(k), tod: () => todKey, hud: (t) => { if (t) gameNotify(t, 7000); } });
 window.__mpNet = mpNet;
 // (the battle spells — special/opushka-spells.js: the game's words, the wand in the fist; a blast dents this world's ground)
 const spells = new OpushkaSpells({ get scene() { return scene; }, get camera() { return camera; }, get U() { return U; }, get renderer() { return renderer; }, player: () => player, rig: () => charRig, charRoot: () => charRoot, wandHand:()=>wandHand, wandHeld:()=>inventory?.wandInHand()??true,reveal:()=>inspectHeld(false),ignite:()=>inspectHeld(true),
-  get pigs() { return pigs; }, village:()=>village, loot:()=>caveLoot, gather:(o,d)=>gatherSand(o,d), waterAt:(x,z)=>waterAt(x,z), rawWaterAt, waterLevelAt, waterDrainTexture, groundH: (x, z) => groundH(x, z), solid: (x,y,z) => surfaceDensity(x,y,z), dent: (x,z,r,d,y,block) => dentGround(x,z,r,d,y,true,block), trees: spellTrees, rocks: () => rocksAll(),
+  get pigs() { return pigs; }, village:()=>village, loot:()=>caveLoot, gather:gatherMaterial, waterAt:(x,z)=>waterAt(x,z), rawWaterAt, waterLevelAt, waterDrainTexture, groundH: (x, z) => groundH(x, z), solid: (x,y,z) => surfaceDensity(x,y,z), dent: (x,z,r,d,y,block) => dentGround(x,z,r,d,y,true,block), trees: spellTrees, rocks: () => rocksAll(),
   net: () => (mpNet.on ? mpNet.net : null), remotes: () => mpNet.remotes, audio: () => audio.ctx, effectsGain:()=>audio.effectsGain, wingsLand:()=>wingFlight?.land(), playing: () => playing, armsLive: () => zns.live(), running: () => !!zns.raw?.isRunning, keysOff: () => AUTO, voiceSettings:zns.set,
   hud: (t) => spellHud(t), pain: (k) => painFlash(k), setLocked: (b) => { player.locked = b; }, nameOf: (id) => mpNet.net?.players.get(id)?.name || 'другой волшебник',
   fall:(state,direction,force)=>tipAvatar(charRig,state,direction,force),stand:()=>standLimp(charRig),
@@ -406,6 +407,8 @@ const HYD=new Uint8Array(HM_N*HM_N), FLOW=new Int8Array(HM_N*HM_N*2);
 const SAND=new Uint8Array(HM_N*HM_N), harvestedSand=new Set();
 let geoSrc;
 let sandRequest=null,sandSequence=0;
+let woodRequest=null,woodSequence=0;
+const harvestedWood=new Set(),WOOD_REACH=20,WOOD_PER_TREE=20;
 function sandNode(x,z){
   const i=Math.round((x+HM_HALF)/HM_STEP),j=Math.round((z+HM_HALF)/HM_STEP);
   return i>=0&&i<HM_N&&j>=0&&j<HM_N?j*HM_N+i:-1;
@@ -488,9 +491,114 @@ function harvestSand(k,limit){
   if(net?.isHost)net.send({t:'opsand-state',cells:[[k,SAND[k]]]});
   return take;
 }
+function woodBlock(i){
+  return TV[i]>=5&&TV[i]<=7?BLOCK.BIRCH:BLOCK.SPRUCE;
+}
+function woodTarget(o,d,by){
+  const wards=spells.wards;
+  const allowed=p=>{
+    for(const w of wards.list.values())if(inWard(w,p)&&!inWard(w,o)&&!mayPass(w,wards.keyOf(by)))return false;
+    return true;
+  };
+  let nearest=null;
+  for(let t=0;t<WOOD_REACH;t+=5){
+    const hit=spells._worldHit(o.clone().addScaledVector(d,t),o.clone().addScaledVector(d,t+5),0,false,null,true);
+    if(!hit)continue;
+    if(hit.kind==='tree'&&!hit.tree.fell&&allowed(hit.p))return hit.tree;
+    nearest=hit.p.distanceTo(o);
+    break;
+  }
+  const center=o.clone().addScaledVector(d,WOOD_REACH*.5),p=new V3(),v=new V3();
+  let best=null,score=Infinity;
+  for(const tree of aliveTrees(center.x,center.z,WOOD_REACH*.5+4)){
+    for(const [height,radius] of [[Math.min(tree.h*.32,4),tree.r+.85],[tree.h*.68,Math.min(3.2,tree.h*.18)]]){
+      p.set(tree.x,tree.y+height,tree.z);
+      v.subVectors(p,o);
+      const t=v.dot(d);
+      if(t<=0||t>WOOD_REACH||nearest!==null&&t>nearest+2)continue;
+      const off=v.addScaledVector(d,-t).length();
+      const rank=t+2*off;
+      if(off>radius||rank>=score||!allowed(p))continue;
+      const block=spells._worldHit(o,p,0,false,null,true);
+      if(block&&(block.kind!=='tree'||block.tree.i!==tree.i))continue;
+      best=tree;score=rank;
+    }
+  }
+  return best;
+}
+function woodRoom(type){
+  return inventory.slots.reduce((sum,slot)=>sum+(!slot?STACK:slot.kind==='res'&&slot.block===type?Math.max(0,STACK-slot.count):0),0);
+}
+function gatheredTree(i){
+  if(!Number.isInteger(i)||i<0||i>=TN)return false;
+  houseTakeTree(i);
+  harvestedWood.add(i);
+  return true;
+}
+function giveWood(i,amount,cost){
+  const type=woodBlock(i),left=inventory.addResource(type,amount);
+  if(left)inventory.placeLoose({kind:'res',block:type,count:left},player.pos.clone(),.22);
+  if(!spells.noHarm)spells.mana=Math.max(0,spells.mana-cost);
+  spells.noteInvisibleAction(spells._myId());
+  spells._succeeded('Gather');
+  spellHud('＋'+amount+' · '+(type===BLOCK.BIRCH?'Берёзовая древесина':'Хвойная древесина'));
+  const from=new V3(TX[i],TY[i]+3,TZ[i]),to=player.pos.clone().add(new V3(0,1.4,0));
+  for(let j=0;j<18;j++){
+    const at=from.clone().add(new V3((Math.random()-.5)*2,Math.random()*3,(Math.random()-.5)*2));
+    const life=.45+Math.random()*.25;
+    spells.glow.spawn(at,to.clone().sub(at).multiplyScalar(1/life),BASE_COLORS[type],.14,life);
+  }
+}
+function harvestWood(tree,amount){
+  if(!tree||FELL[tree.i]||amount<=0||!gatheredTree(tree.i))return 0;
+  const net=mpNet.net;
+  if(net?.isHost)net.send({t:'opwood-state',trees:[tree.i]});
+  return amount;
+}
+function gatherMaterial(o,d,cost){
+  const tree=woodTarget(o,d,spells._myId());
+  if(!tree)return gatherSand(o,d,cost);
+  const room=Math.min(WOOD_PER_TREE,woodRoom(woodBlock(tree.i)));
+  if(!room){spellHud('Освободите место в ячейках');return false;}
+  const net=mpNet.net;
+  if(net?.isClient){
+    if(woodRequest&&performance.now()<woodRequest.until)return false;
+    woodRequest={id:++woodSequence,cost,until:performance.now()+5000};
+    net.send({t:'opwood-ask',id:woodRequest.id,i:tree.i,o:o.toArray(),d:d.toArray(),room});
+  }else{
+    const amount=harvestWood(tree,room);
+    if(!amount)return false;
+    giveWood(tree.i,amount,cost);
+  }
+  return true;
+}
+function receiveWood(m){
+  const net=mpNet.net;
+  if(net.isClient){
+    if(m.t==='opwood-state'&&Array.isArray(m.trees)&&m.trees.length<=128)m.trees.forEach(gatheredTree);
+    if(m.t==='opwood-grant'&&woodRequest?.id===m.id){
+      const {cost}=woodRequest;
+      woodRequest=null;
+      if(Number.isInteger(m.i)&&m.i>=0&&m.i<TN&&Number.isInteger(m.amount)&&m.amount>0&&m.amount<=WOOD_PER_TREE)giveWood(m.i,m.amount,cost);
+      else spellHud('Дерево уже собрано или закрыто');
+    }
+    return;
+  }
+  if(m.t!=='opwood-ask'||!m.from||!Number.isSafeInteger(m.id)||![m.o,m.d].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)))return;
+  const peer=mpNet.remotes.get(m.from),p=peer?.target;
+  const o=new V3(...m.o),d=new V3(...m.d);
+  const room=Number.isInteger(m.room)?clamp(m.room,0,WOOD_PER_TREE):0;
+  const tree=p&&!peer.dead&&o.distanceToSquared(p)<9&&Math.abs(d.lengthSq()-1)<.1?woodTarget(o,d.normalize(),m.from):null;
+  const amount=tree?.i===m.i?harvestWood(tree,room):0;
+  net.sendTo(m.from,{t:'opwood-grant',from:'H',id:m.id,i:m.i,amount});
+}
+function syncWood(id){
+  const trees=[...harvestedWood];
+  for(let i=0;i<trees.length;i+=128)mpNet.net.sendTo(id,{t:'opwood-state',from:'H',trees:trees.slice(i,i+128)});
+}
 function gatherSand(o,d,cost){
   const k=sandTarget(o,d);
-  if(k<0){spellHud('Направьте палочку на песок у берега');return false;}
+  if(k<0){spellHud('Направьте руку на дерево или на песок у берега');return false;}
   const room=Math.min(sandRoom(),SHORE_SAND);
   if(!room){spellHud('Освободите место в ячейках');return false;}
   const net=mpNet.net;
