@@ -173,6 +173,7 @@ const EXACT_LATIN = {
     CreateWall: 'create a wall',
     CreateCeiling: 'create a ceiling',
     CreateDoor: 'create a door',
+    IceCastle: 'create an ice castle',
     Hellfire: 'let the hellfire come',
     WaterVortexSuperMaxima: 'water vortex super maxima',
 };

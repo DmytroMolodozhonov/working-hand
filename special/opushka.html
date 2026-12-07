@@ -191,7 +191,7 @@ const wandHand=zns.set.config.leftHanded?'L':'R';
 const heroElement=normalizeElement(zns.set.config.hero?.element);
 let inventory=null,village=null,caveLoot=null,scrollReader=null,bookReader=null; // (tests and the camera check reach it here)
 const learnedScrolls=new Set();
-const requiredScrolls=new Set(['CreateFloor','CreateWall','CreateCeiling','CreateDoor','CreateHouse','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel','WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','IceBridge','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado','WaterPart','WaterVortexSuperMaxima']);
+const requiredScrolls=new Set(['CreateFloor','CreateWall','CreateCeiling','CreateDoor','CreateHouse','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel','WindMaxima','WindImpulse','Featherfall','WaterWalk','Fireball','LumosFollowing','Flourish','FirefightingMaxima','EarthDust','Caligo','Invisibility','AlohomoraMaxima','FireMaxima','Accentric','LiquidationMaxima','ProtectionMaxima','Spiralis','Drawdown','CreateFlask','CreateCauldron','IceBridge','IceCastle','EarthquakeMaxima','Breakthrough','AirBubble','WaveAttack','Overgrown','OvergrownMaxima','LetItRain','LightningStrike','Thunderwave','ToTheSun','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','ProtectionGodsMaxima','Kidarius','Electrum','Axis','Pilbidrio','Die','Nihilis','Inspirius','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','LevitationMaxima','AirVortex','Snowman','GroundVortex','WaterVortex','FireVortex','Hellfire','Tornado','WaterPart','WaterVortexSuperMaxima']);
 // (multiplayer — special/opushka-net.js: the game's network; friends are whole wizards here, moved by their poses)
 const mpNet = new OpushkaNet({ THREE, get scene() { return scene; }, player: () => player, arms: zns, rig: () => charRig, buildAvatar: (hand,look) => buildAvatar(hand,heroProfile(look)), loot:()=>caveLoot, look:()=>zns.set.config.characterLook,
   sandMessage:receiveSand,sandSync:syncSand,woodMessage:receiveWood,woodSync:syncWood,drawdownSync:syncDrawdown,ruinSync:syncRubble,receiveRubble,
@@ -3024,7 +3024,7 @@ function makePocket(){
       src.connect(gain).connect(this.context.destination);src.start();
     }};
   return new OpushkaInventory({main:wandHand,creative:CREATIVE,scene,renderer,rig:()=>charRig,player:()=>player,notify:gameNotify,
-    touch:(hand,pos)=>spells.house?.touch(hand,pos)||spells.doors?.touch(hand,pos)||village?.touchDoor(pos)||caveLoot?.hand(hand,pos),reading:(hand)=>[scrollReader?.readingSide,bookReader?.readingSide].includes(hand==='L'?'left':'right'),
+    touch:(hand,pos)=>spells.house?.touch(hand,pos)||spells.doors?.touch(hand,pos)||spells.iceCastle?.touch(pos)||village?.touchDoor(pos)||caveLoot?.hand(hand,pos),reading:(hand)=>[scrollReader?.readingSide,bookReader?.readingSide].includes(hand==='L'?'left':'right'),
     pay:(item,pos)=>spells.cauldrons?.deposit(item,pos)||spells.house?.deposit(item,pos)||village?.pay(item,pos),
     keepFlask:(pos)=>!!spells.cauldrons?.opening(pos,1.1),
     blocked:(x,y,z)=>surfaceDensity(x,y,z)>.02||!!village?.collisionBoxes(x,x,z,z).some(b=>y>b.minY&&y<b.maxY)||
@@ -3186,7 +3186,7 @@ function makeTown(site,starter){
     hiddenByDust:(from,to)=>spells.hiddenByEarthVeil(from,to),combatClue:(id,pos,boss)=>spells.combatClue(id,pos,boss),
     mergeGeometries,fall:tipAvatar,stepLimp:(rig,dt,state)=>stepLimp(rig,bodyWorld,dt,state),
     recover:(rig,state)=>recoverLimp(rig,bodyWorld,state)},origin,site);
-  if(site.playerHome||site.playerBed||site.playerDoor){
+  if(site.playerHome||site.playerBed||site.playerDoor||site.iceHall){
     town.inventory=inventory;
     return town;
   }
@@ -4207,6 +4207,7 @@ function sceneSnapshot(){
     playerHouses:spells.house?.snapshot(),
     playerBeds:spells.beds?.snapshot(),
     playerDoors:spells.doors?.snapshot(),
+    iceCastles:spells.iceCastle?.snapshot(),
     wards:spells.wards?.snapshot(),
     homeSpawn:spells.house?.spawnId,
     homeSpawnBed:spells.house?.spawnBed,
@@ -4367,6 +4368,7 @@ async function init(){
     spells.house.restore(savedState?.playerHouses,savedState?.towns);
     spells.beds.restore(savedState?.playerBeds,savedState?.towns);
     spells.doors.restore(savedState?.playerDoors,savedState?.towns);
+    spells.iceCastle.restore(savedState?.iceCastles,savedState?.towns);
     spells.wards.restore(savedState?.wards);
     const wardSamples=spells.wards.sampleModels();scene.add(...wardSamples);
     if(Number.isSafeInteger(savedState?.homeSpawn))spells.house.spawnId=savedState.homeSpawn;

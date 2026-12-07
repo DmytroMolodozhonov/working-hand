@@ -144,7 +144,7 @@ let buildingMaterials;
 const dyedBlankets=new Map(),craftedWood=new Map();
 
 export class OpushkaVillage {
-    constructor(api, origin, {kind='castle',id=0,seed=20311,playerHome=null,playerBed=null,playerDoor=null}={}) {
+    constructor(api, origin, {kind='castle',id=0,seed=20311,playerHome=null,playerBed=null,playerDoor=null,iceHall=null}={}) {
         this.api = api;
         this.origin = origin;
         this.kind=kind;
@@ -174,6 +174,8 @@ export class OpushkaVillage {
             banner: new THREE.MeshStandardMaterial({ color: 0x783240, roughness: .92, side: THREE.DoubleSide }),
             castleRock: material(0xb9ad96, rubble), castleDressed: material(0xc8c0a9, rubble),
             castleShadow: material(0x8d8679, rubble), marketCloth: material(0xc0a883),
+            iceJoinery:new THREE.MeshStandardMaterial({color:0xa8deef,roughness:.34,metalness:.1,emissive:0x123243,emissiveIntensity:.24}),
+            iceGlow:new THREE.MeshStandardMaterial({color:0xdef9ff,roughness:.27,emissive:0x72bfdc,emissiveIntensity:.58}),
             glass: new THREE.MeshPhysicalMaterial({ color: 0xe2ece5, roughness: 0.11, metalness: 0.15,
                 transparent: true, opacity: 0.19, depthWrite: false, envMapIntensity: 0.65, side: THREE.DoubleSide }) };
         for(const mat of Object.values(buildingMaterials))wardFaded(mat);
@@ -199,6 +201,10 @@ export class OpushkaVillage {
                 craftedWood.set(playerDoor.block,finish);
             }
             this.doors[0].part.mesh.material=finish;
+        }else if(iceHall){
+            const home={...iceHall,id:firstId,width:30,depth:30,style:'icehall',variant:0};
+            this.homes=[home];
+            this.makeIceHall(home);
         }else this.homes = (playerHome?[playerHome]:houses).map((plan, n) => this.house(plan,firstId+n));
         this.townHomes=[];
         if(kind==='castle'){
@@ -212,7 +218,7 @@ export class OpushkaVillage {
             ground: (x,z,y) => this.floor(x,y-.37,z,api.ground(x,z), .07),
             blocked: (x,y,z) => this.collisionBoxes(x,x,z,z).some(b => y > b.minY && y < b.maxY),
         };
-        if(!playerHome&&!playerBed&&!playerDoor)this.trail();
+        if(!playerHome&&!playerBed&&!playerDoor&&!iceHall)this.trail();
         this.makeIndex();
         this.routes=new TownRoutes(this.lanes,(a,b)=>this.routeBlocked(a,b));
         if(!playerDoor)this.batchBuildings();
@@ -608,6 +614,29 @@ export class OpushkaVillage {
         const count=Math.ceil(width/1.7);
         for(let i=0;i<count;i++)this.piece(home,mat,x+(i+.5-count/2)*width/count,.027,z,width/count+.012,.21,depth,
             {solid:false});
+    }
+
+    makeIceHall(home) {
+        const h=5.8;
+        for(const x of [-1.22,1.22]){
+            this.door(home,x,11.05,1.22,h,false);
+            const {part}=this.doors[this.doors.length-1];
+            part.mesh.material=this.materials.iceJoinery;
+            for(const child of part.mesh.children)child.material=this.materials.iceGlow;
+        }
+        this.makeBed(home,5.2,-3.6);
+        this.dyeBlanket(home.beds[0].blanket,'cyan');
+        const stem=this.piece(home,'iceGlow',0,18,0,.13,7,.13,{solid:false});
+        home.chandelier=stem;
+        const ring=new THREE.TorusGeometry(1.3,.075,8,24);
+        ring.rotateX(Math.PI*.5);
+        this.piece(home,'iceGlow',0,14.6,0,2.6,.16,2.6,{geometry:ring,solid:false,supports:[stem]});
+        for(let i=0;i<9;i++){
+            const a=i*Math.PI*2/9,crystal=new THREE.OctahedronGeometry(.29);
+            crystal.scale(1,1.95,1);
+            this.piece(home,'iceGlow',Math.cos(a)*1.27,14.18,Math.sin(a)*1.27,
+                .36,.62,.36,{geometry:crystal,solid:false,supports:[stem]});
+        }
     }
 
     makeBed(home,bx,bz){
@@ -1890,6 +1919,14 @@ export class OpushkaSettlements {
 
     addPlayerDoor(rec,state) {
         const site={id:rec.id,kind:'door',x:rec.x,z:rec.z,seed:rec.id,playerDoor:rec};
+        this.sites.push(site);
+        this.open(site);
+        if(state)site.instance.restore(state);
+        return site.instance;
+    }
+
+    addIceHall(rec,state) {
+        const site={id:rec.id,kind:'iceHall',x:rec.x,z:rec.z,seed:rec.id,iceHall:rec};
         this.sites.push(site);
         this.open(site);
         if(state)site.instance.restore(state);

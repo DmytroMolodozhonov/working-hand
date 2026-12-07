@@ -80,6 +80,13 @@ test('building spells accept their complete incantations', () => {
     assert.equal(spellPhrase('Yesterday I said create a floor').ok, false);
 });
 
+test('the full English Ice Castle incantation is accepted', () => {
+    const result=spellPhrase('Create an Ice Castle');
+    assert.equal(result.name,'IceCastle');
+    assert.equal(result.ok,true);
+    assert.equal(spellPhrase('I said create an ice castle yesterday').ok,false);
+});
+
 test('Water Vortex Super Maxima keeps every word of the English incantation', () => {
     for (const phrase of ['Water Vortex Super Maxima', 'вотер вортекс супер максима']) {
         const result = spellPhrase(phrase);

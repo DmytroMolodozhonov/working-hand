@@ -330,9 +330,33 @@ export class OpushkaBridge {
                 else normal.x=a.x<b.x?-1:1;
             }
             else if(cell.sx||cell.sz)normal.set(-cell.sx,1,-cell.sz).normalize();
-            return {kind:'bridge',t:i/n,p:p.clone(),n:normal};
+            return {kind:'bridge',t:i/n,p:p.clone(),n:normal,cell};
         }
         return null;
+    }
+
+    isIce(cell) {return !!cell&&iceMaterials.has(cell.material);}
+
+    heat(point,radius,force) {
+        const net=this.api.net();
+        if(net?.isClient)return false;
+        const melted=[],damaged=[];
+        for(let x=Math.ceil(point.x-radius);x<=point.x+radius;x++)for(let z=Math.ceil(point.z-radius);z<=point.z+radius;z++){
+            for(const cell of this.bins.get(x+':'+z)||[]){
+                if(!iceMaterials.has(cell.material))continue;
+                const p=new Vector3(x,cell.y+.4,z),d=p.distanceTo(point);
+                if(d>=radius||this.spells.wards?.shields(point,p))continue;
+                cell.hp-=force*(1-d/radius);
+                if(cell.hp>0)damaged.push(this.pack(cell));
+                else{
+                    melted.push(cell.key);
+                    this.remove(cell);
+                }
+            }
+        }
+        for(let i=0;i<melted.length;i+=100)net?.send({t:'opbridge',mode:'cells',gone:melted.slice(i,i+100),melt:true});
+        for(let i=0;i<damaged.length;i+=100)net?.send({t:'opbridge',mode:'cells',add:damaged.slice(i,i+100)});
+        return melted.length+damaged.length>0;
     }
 
     blast(p,radius,force,block) {

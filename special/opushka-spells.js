@@ -70,6 +70,7 @@ import { OpushkaWaterPart } from './opushka-water-part.js';
 import { OpushkaWaterStorm } from './opushka-water-storm.js';
 import { OpushkaDoors } from './opushka-doors.js';
 import { OpushkaBuilder } from './opushka-builder.js';
+import { OpushkaIceCastle } from './opushka-ice-castle.js';
 import { OpushkaIceBridge } from './opushka-ice-bridge.js';
 import { OpushkaBridge } from './opushka-bridge.js';
 import { OpushkaHouse } from './opushka-house.js';
@@ -207,6 +208,7 @@ export const SPELLS = {
     CreateCeiling: {ru:'Create a Ceiling',kind:'context'},
     CreateWall: {ru:'Create a Wall',kind:'context'},
     CreateFloor: {ru:'Create a Floor',kind:'context'},
+    IceCastle: {ru:'Create an Ice Castle',kind:'context'},
     IceBridge: {ru:'Ice Bridge',kind:'context'},
     CreateBridge: {ru:'Create a Bridge',kind:'context'},
     CreateHouse: {ru:'Create a House',kind:'context'},
@@ -354,6 +356,7 @@ export class OpushkaSpells {
         this.waterPart=new OpushkaWaterPart(this);
         this.bridge=new OpushkaBridge(this);
         this.iceBridge=new OpushkaIceBridge(this);
+        this.iceCastle=new OpushkaIceCastle(this);
         this.builder=new OpushkaBuilder(this);
         this.doors=new OpushkaDoors(this);
         this.house=new OpushkaHouse(this);
@@ -462,7 +465,7 @@ export class OpushkaSpells {
         if(spoken==='GroundShield'&&final&&!this.imperius?.busy&&this.massLevitation?.shield())return;
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima','IceBridge','CreateBridge','CreateFloor','CreateWall','CreateCeiling','CreateDoor','CreateHouse','CreateBed','ChangeColor','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima','IceBridge','IceCastle','CreateBridge','CreateFloor','CreateWall','CreateCeiling','CreateDoor','CreateHouse','CreateBed','ChangeColor','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -561,6 +564,11 @@ export class OpushkaSpells {
             else this.api.hud('Вернитесь в своё тело командой «Стоп»');
             return;
         }
+        if((this.iceCastle?.pending||this.iceCastle?.job&&this.iceCastle.job.by===this._myId())&&name!=='Stand'&&
+            !mayCast('IceMagic',name,{element:this.api.element?.()})){
+            this.api.hud('Сначала завершите ледяной замок или скажите «Стоп»');
+            return;
+        }
         if(this.waterPart?.mine&&name!=='WaterPart'&&!mayCast('WaterPart',name,{element:this.api.element?.()})){
             this.api.hud('Сначала отпустите воду командой «Стоп»');return;
         }
@@ -637,7 +645,7 @@ export class OpushkaSpells {
             }
             return;
         }
-        const building=name==='CreateFlask'||name==='CreateCauldron'||name==='CreateBridge'||name==='CreateHouse'||name==='ImproveHouse'||name==='CreateBed'||name==='CreateFloor'||name==='CreateWall'||name==='CreateCeiling'||name==='CreateDoor'||name==='IceBridge';
+        const building=name==='CreateFlask'||name==='CreateCauldron'||name==='CreateBridge'||name==='CreateHouse'||name==='ImproveHouse'||name==='CreateBed'||name==='CreateFloor'||name==='CreateWall'||name==='CreateCeiling'||name==='CreateDoor'||name==='IceBridge'||name==='IceCastle';
         if(this.fireworks?.run&&(name==='Fireworks'||!mayCast('Fireworks',name,{isBuild:building}))){
             this.api.hud('🎆 Салют ещё идёт — «Стоп», чтобы закончить');
             return;
@@ -657,6 +665,11 @@ export class OpushkaSpells {
             return;
         }
         if(name==='CreateBridge'){this.bridge.cast();return;}
+        if(name==='IceCastle'){
+            if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите Create an Ice Castle со свитка');
+            else this.iceCastle.cast();
+            return;
+        }
         if(name==='IceBridge'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите Ice Bridge со свитка');
             else this.iceBridge.cast();
@@ -1251,11 +1264,12 @@ export class OpushkaSpells {
         }
         if(name==='Fireworks')return this.fireworks?.start(o,d)||false;
         if(name==='Stand'){
-            if(this.doors?.land(false)||this.doors?.stand()||this.builder?.stop())return true;
+            if(this.iceCastle?.stamp(true)||this.doors?.land(false)||this.doors?.stand()||this.builder?.stop())return true;
             if(this.api.rig()?.limp){this.me.stun=0;this.api.recover?.(this.api.player());return true;}
             return this.api.standSpell?.()||false;
         }
         if(name==='Stop'){
+            this.iceCastle?.stop();
             this.iceBridge?.stop();
             this.doors?.stop();
             this.doors?.land(true);
@@ -1674,7 +1688,15 @@ export class OpushkaSpells {
     _spawn(name,o,d,by,castId,mine,reach,extra) {
         const S = SPELLS[name];
         if (S.kind === 'shield') { this._shield(name, o, d, by, {castId}); if(mine)this._succeeded(name);return; }
-        if (S.kind === 'fire') { if(mine&&this.api.ignite?.())this._succeeded(name);return; }
+        if(S.kind==='fire'){
+            const hit=this._worldHit(o,o.clone().addScaledVector(d,10),0);
+            if(hit?.kind==='bridge'&&this.bridge?.isIce(hit.cell)){
+                this.bridge.heat(hit.p,1.5,5);
+                this.smoke.spawn(hit.p,new V3(0,.8,0),0xc2eaf1,.23,.65,{grow:.72,alpha:.42});
+                if(mine)this._succeeded(name);
+            }else if(mine&&this.api.ignite?.())this._succeeded(name);
+            return;
+        }
         if(S.kind==='gust'){
             this.castGust(name,o,d,by,mine);
             return;
@@ -1946,6 +1968,7 @@ export class OpushkaSpells {
         if(f.water){this.waterballSplash(p,radius,false);f.done=true;return;}
         this.flash(p,0xffa33d,4,.42);
         this.waterball?.melt(p,radius,FIRE_MAXIMA.MELT_TIME);
+        this.bridge?.heat(p,radius,5);
         const bubbles=this.waterVortex?.bubbles;
         const selfMelt=f.self&&bubbles?.trap(f.by)?.phase==='ice';
         bubbles?.meltWithin(p,radius);
@@ -2116,6 +2139,7 @@ export class OpushkaSpells {
         this.builder?.update(dt);
         this.doors?.update(dt);
         this.iceBridge?.update(dt);
+        this.iceCastle?.update(dt);
         this.bridge?.update(dt);
         const heldHouse=!!this.house?.job?.local;
         this.house?.update(dt);
@@ -2769,6 +2793,9 @@ export class OpushkaSpells {
             if(w.kind==='water'){
                 this.smoke.spawn(w.p,new V3(0,1.2,0),0xc9e2e9,.25,.7,{grow:1,alpha:.5});
                 this.sound('splash',w.p,.3);
+            }else if(w.kind==='bridge'&&this.bridge?.isIce(w.cell)){
+                this.bridge.heat(w.p,1.48,5);
+                if(b.mine)this._succeeded(b.name);
             }else if(w.kind==='ground'&&w.n.y>.38||w.kind==='tree'||w.kind==='house'){
                 const wood=w.kind==='tree'||w.part&&['wood','redWood','fadedWood','beam','joinery'].includes(w.part.material);
                 this.igniteSpot(w.p.clone().addScaledVector(w.n,.035),wood?BURN.TIME:3.2,w.kind==='ground',b.by);

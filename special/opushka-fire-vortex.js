@@ -232,6 +232,7 @@ export class OpushkaFireVortex {
         const bodies=S._targets().concat(S.alive?.targets()||[],S.snowman?.targets()||[]);
         const by=f.by,spell=f.spell,full=spell===H.NAME;
         if(full&&!residual&&f.radius>=H.R_MIN&&S.wards?.list.size)S.wards.struck(f.center,f.radius,spell,by);
+        if(full)S.bridge?.heat(f.center,Math.min(f.radius,8),residual?.7:2.4);
         let worked=!residual&&f.mix<.8&&f.wood&&f.radius>=H.R_MIN&&
             f.center.distanceToSquared(f.wood.p)<(f.radius+.3)**2&&this.leave(f,f.wood.p,f.wood.i);
         const canPush=!residual&&this.clock>=f.pushAt;
