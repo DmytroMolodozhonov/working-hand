@@ -6,7 +6,12 @@ import { SPELL_COST } from '../src/game/SpellCosts.js';
 import { elementK } from '../src/game/HeroElement.js';
 import { RigidProp } from '../src/game/RigidProp.js';
 
-const name='CreateBridge',half=.5;
+const name='CreateBridge',half=.5,thin=.12;
+export const PANEL_X=27,PANEL_Z=28;
+const panel=shape=>shape===PANEL_X||shape===PANEL_Z;
+const halfX=shape=>shape===PANEL_Z?thin:half;
+const halfZ=shape=>shape===PANEL_X?thin:half;
+const footprint=(cell,x,z,r=0)=>Math.abs(cell.x-x)<=halfX(cell.shape)+r&&Math.abs(cell.z-z)<=halfZ(cell.shape)+r;
 const colors={
     [BLOCK.COBBLE]:0x817970,[BLOCK.BRICK]:0xa07861,[BLOCK.STONE]:0x7d7b77,
     [BLOCK.PLANKS]:0xa18457,[BLOCK.PLANKS_DARK]:0x736148,
@@ -17,10 +22,11 @@ const keyOf=(x,y,z)=>x+':'+Math.round(y*1000)+':'+z;
 const vec=value=>Array.isArray(value)&&value.length===3&&value.every(Number.isFinite);
 
 function scaledTop(shape,x,z) {
-    return shape===SHAPE.SLAB?.34:shapeTop(shape,x,z);
+    return panel(shape)?1:shape===SHAPE.SLAB?.34:shapeTop(shape,x,z);
 }
 
 function makeGeometry(shape) {
+    if(panel(shape))return new BoxGeometry(halfX(shape)*2,1,halfZ(shape)*2).translate(0,.50,0);
     if(!shape||shape===SHAPE.SLAB){
         const h=scaledTop(shape,0,0);
         return new BoxGeometry(.995,h,.995).translate(0,h*.5,0);
@@ -192,7 +198,7 @@ export class OpushkaBridge {
 
     occupied(cell,body) {
         const p=body.base||body.pg?.pos||body.c;
-        return p&&Math.abs(p.x-cell.x)<half+body.r&&Math.abs(p.z-cell.z)<half+body.r&&
+        return p&&footprint(cell,p.x,p.z,body.r)&&
             p.y<cell.y+scaledTop(cell.shape,.5,.5)-.015&&p.y+(body.h||.8)>cell.y+.025;
     }
 
@@ -213,7 +219,7 @@ export class OpushkaBridge {
         return row;
     }
 
-    placeFloor(cell) {
+    placeBuild(cell) {
         if(!this.add(cell))return false;
         this.api.net()?.send({t:'opbridge',mode:'cells',add:[this.pack(cell)]});
         return true;
@@ -266,18 +272,21 @@ export class OpushkaBridge {
 
     floor(x,y,z,base,step=.38) {
         for(const c of this.bins.get(Math.round(x)+':'+Math.round(z))||[]){
+            if(!footprint(c,x,z))continue;
             const top=this.top(c,x,z);
             if(top<=y+step)base=Math.max(base,top);
         }
         return base;
     }
 
-    blocks(x,y,z,r,h) {
+    solidCell(x,y,z,r,h) {
         for(let i=Math.ceil(x-r-half);i<=x+r+half;i++)for(let j=Math.ceil(z-r-half);j<=z+r+half;j++)
             for(const c of this.bins.get(i+':'+j)||[])
-                if(y<this.top(c,x,z)-.035&&y+h>c.y+.035)return true;
-        return false;
+                if(footprint(c,x,z,r)&&y<this.top(c,x,z)-.035&&y+h>c.y+.035)return c;
+        return null;
     }
+
+    blocks(x,y,z,r,h) { return !!this.solidCell(x,y,z,r,h); }
 
     boxes(loX,hiX,loZ,hiZ) {
         if(!this.cells.size)return [];
@@ -288,7 +297,8 @@ export class OpushkaBridge {
             for(let x=Math.ceil(loX-half);x<=hiX+half;x++)for(let z=Math.ceil(loZ-half);z<=hiZ+half;z++)
                 for(const c of this.bins.get(x+':'+z)||[])columns.push(c);
         }
-        return columns.map(c=>({minX:c.x-half,maxX:c.x+half,minY:c.y,maxY:c.y+scaledTop(c.shape,.5,.5),minZ:c.z-half,maxZ:c.z+half}));
+        return columns.map(c=>({minX:c.x-halfX(c.shape),maxX:c.x+halfX(c.shape),minY:c.y,
+            maxY:c.y+scaledTop(c.shape,.5,.5),minZ:c.z-halfZ(c.shape),maxZ:c.z+halfZ(c.shape)}));
     }
 
     trace(a,b,r) {
@@ -296,7 +306,19 @@ export class OpushkaBridge {
         const n=Math.max(1,Math.ceil(a.distanceTo(b)/.12)),p=new Vector3();
         for(let i=1;i<=n;i++){
             p.copy(a).lerp(b,i/n);
-            if(this.blocks(p.x,p.y-r,p.z,r,r*2+.018))return {kind:'bridge',t:i/n,p:p.clone(),n:new Vector3(0,1,0)};
+            const cell=this.solidCell(p.x,p.y-r,p.z,r,r*2+.018);
+            if(!cell)continue;
+            const normal=new Vector3(0,1,0);
+            if(panel(cell.shape)){
+                const prev=a.clone().lerp(b,(i-1)/n);
+                if(prev.y+r<=cell.y+.035)normal.y=-1;
+                else if(prev.y-r<cell.y+.965){
+                    normal.y=0;
+                    if(cell.shape===PANEL_X)normal.z=a.z<b.z?-1:1;
+                    else normal.x=a.x<b.x?-1:1;
+                }
+            }
+            return {kind:'bridge',t:i/n,p:p.clone(),n:normal};
         }
         return null;
     }
@@ -364,7 +386,7 @@ export class OpushkaBridge {
             if(!Array.isArray(row)||(row.length!==6&&row.length!==7)||!row.every(Number.isFinite))continue;
             const [x,y,z,material,shape,hp,life]=row;
             if(!Number.isSafeInteger(x)||!Number.isSafeInteger(z)||Math.abs(x)>620||Math.abs(z)>620||Math.abs(y)>350||
-                !Number.isInteger(material)||!Number.isInteger(shape)||shape<0||shape>SHAPE.RAMP_NZ||hp<=0||hp>4||life!=null&&(material!==BLOCK.ICE||life<=0||life>1440))continue;
+                !Number.isInteger(material)||!Number.isInteger(shape)||shape<0||shape>SHAPE.RAMP_NZ&&!panel(shape)||hp<=0||hp>4||life!=null&&(material!==BLOCK.ICE||life<=0||life>1440))continue;
             const existing=this.cells.get(keyOf(x,y,z));
             if(existing)existing.hp=Math.min(existing.hp,hp);
             else this.add({x,y,z,material,shape,hp,until:life==null?undefined:this.clock+life});
