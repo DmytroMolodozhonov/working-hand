@@ -93,6 +93,7 @@ import { isGodGift } from '../src/game/ItemTypes.js';
 import { DUEL_RANGE, duelRange, emptyRange } from '../src/game/DuelRange.js';
 import { DAMAGE } from '../src/game/Damage.js';
 import { MANA, FIRST_EXTRA, FIRST_SPELL } from '../src/game/Mana.js';
+import { parseColor } from '../src/game/BedRules.js';
 import { SPELL_COST } from '../src/game/SpellCosts.js';
 import { CLASH, DUEL, clashPush, maximaPush } from '../src/game/Duel.js';
 import { segmentToSegment } from '../src/game/SegmentContact.js';
@@ -200,6 +201,7 @@ export const SPELLS = {
     WaterVortexSuperMaxima: {ru:'Water Vortex Super Maxima',kind:'context'},
     CreateBridge: {ru:'Create a Bridge',kind:'context'},
     CreateHouse: {ru:'Create a House',kind:'context'},
+    ChangeColor: {ru:'Change a color',kind:'context'},
     ImproveHouse: {ru:'Improve a House',kind:'context'},
     ProtectionHouse: {ru:'Protection House',kind:'context'},
     ProtectionHouseGrant: {ru:'Protection House Grant',kind:'context'},
@@ -446,11 +448,11 @@ export class OpushkaSpells {
         if(spoken==='GroundShield'&&final&&!this.imperius?.busy&&this.massLevitation?.shield())return;
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima','CreateBridge','CreateHouse','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima','CreateBridge','CreateHouse','ChangeColor','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
-        this.cast(spoken,(spoken==='Waterball'||spoken==='ProtectionHouse')&&/max|макс/i.test(command));
+        this.cast(spoken,spoken==='ChangeColor'?parseColor(command):(spoken==='Waterball'||spoken==='ProtectionHouse')&&/max|макс/i.test(command));
     }
 
     /** Where the wand's tip is and where it points. */
@@ -641,6 +643,7 @@ export class OpushkaSpells {
             return;
         }
         if(name==='CreateBridge'){this.bridge.cast();return;}
+        if(name==='ChangeColor'){this.house.castColor(boost);return;}
         if(name==='CreateHouse'||name==='ImproveHouse'){
             if(this.api.knows?.(name)===false)this.api.hud('Сначала изучите '+S.ru+' со свитка');
             else this.house.cast(name);

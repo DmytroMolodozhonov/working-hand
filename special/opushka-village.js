@@ -2,6 +2,7 @@ import { limbsSpeed } from './opushka-sever.js';
 import { inRuin } from '../src/world/Ruin.js';
 import * as THREE from 'three';
 import { wardFaded, wardDepthMaterial } from './opushka-ward-fade.js';
+import { BED_COLORS } from '../src/game/BedRules.js';
 import { furnishPlayerHouse } from './opushka-house-upper.js';
 import { createRng } from '../src/core/math.js';
 import { darkMageLevel, wizardDetects } from '../src/game/DarkMagic.js';
@@ -139,6 +140,7 @@ function roofing(slate) {
 }
 
 let buildingMaterials;
+const dyedBlankets=new Map();
 
 export class OpushkaVillage {
     constructor(api, origin, {kind='castle',id=0,seed=20311,playerHome=null}={}) {
@@ -599,17 +601,16 @@ export class OpushkaVillage {
             add('wood',bx,.47,bz-.89,.99,.77,.11);
             add('wood',bx,.29,bz+.91,.96,.37,.12);
             add('linen',bx,.4,bz,.84,.15,1.78);
-            add(home.variant%3?'quilt':'wool',bx,.484,bz+.26,.86,.053,1.22);
+            const blanket=add(home.variant%3?'quilt':'wool',bx,.484,bz+.26,.86,.053,1.22);
             const pillow=new THREE.SphereGeometry(1,12,8);
             pillow.scale(.34,.095,.24);
             add('linen',bx,.51,bz-.55,.71,.15,.43,{geometry:pillow,solid:false});
             for(const sx of [-1,1])for(const sz of [-1,1])add('beam',bx+sx*.37,.16,bz+sz*.75,.12,.28,.12,{solid:false});
             home.bed=this.localPoint(home,bx+.78,0,bz+.47);
             home.bedParts=this.parts.slice(firstBedPiece);
-            if(this.kind==='player'){
-                home.bedPose=this.localPoint(home,bx,.52,bz+.68);
-                home.beds=[{stand:home.bed,pose:home.bedPose,parts:home.bedParts}];
-            }
+            home.bedPose=this.localPoint(home,bx,.52,bz+.68);
+            home.beds=[];
+            this.registerBed(home,home.bed,home.bedPose,home.bedParts,blanket);
         }
         const tx=w-.75,tz=shop?.17:-d+1.12;
         add('wood',tx,.72,tz,wide?1.08:.90,.12,wide?1.24:1.04);
@@ -1043,8 +1044,37 @@ export class OpushkaVillage {
         (home.massMove ||= new V3()).add(delta);
     }
 
+    registerBed(home,stand,pose,parts,blanket){
+        const bed={stand,pose,parts,blanket};
+        home.beds.push(bed);
+        for(const part of parts)part.bed=bed;
+    }
+
+    dyeBlanket(part,color){
+        if(!part?.bed||part.bed.blanket!==part||part.broken||typeof color!=='string'||!Object.hasOwn(BED_COLORS,color)||part.bedColor===color)return false;
+        let material=dyedBlankets.get(color);
+        if(!material){
+            material=wardFaded(this.materials.quilt.clone());
+            material.color.setHex(BED_COLORS[color].hex);
+            dyedBlankets.set(color,material);
+        }
+        if(part.batch){
+            const batch=part.batch;
+            batch.parts.splice(batch.parts.indexOf(part),1);
+            part.batchGeometry.dispose();
+            part.batch=null;
+            part.batchGeometry=null;
+            this.rebuildBatch(batch);
+            this.api.scene.add(part.mesh);
+        }
+        part.bedColor=color;
+        part.mesh.material=material;
+        return true;
+    }
+
     snapshot(){
         return {
+            bedColors:this.parts.filter(p=>p.bedColor&&!p.broken).map(p=>[p.key,p.bedColor]),
             parts:this.parts.filter(p=>!p.massHold&&(p.broken||p.hp!==p.fullHp)).map(p=>[p.key,p.broken?0:p.hp]),
             liftedParts:this.parts.filter(p=>p.massMove).map(p=>[p.key,p.massMove.toArray()]),
             liftedHomes:this.homes.filter(h=>h.massMove).map(h=>[h.id,h.massMove.toArray()]),
@@ -1070,7 +1100,7 @@ export class OpushkaVillage {
         }
         if(moved.size)this.makeIndex();
         const parts=new Map(state.parts||[]),doors=new Map((state.doors||[]).map(([key,angle,locked,strongLocked])=>[key,{angle,locked,strongLocked}]));
-        const subsidence=new Map(state.subsidence||[]);
+        const subsidence=new Map(state.subsidence||[]),bedColors=new Map(state.bedColors||[]);
         for(const [key,panel] of this.wallPanels){
             const oldHp=parts.get(key);
             if(oldHp==null)continue;
@@ -1082,6 +1112,7 @@ export class OpushkaVillage {
         for(const part of this.parts){
             const drop=subsidence.get(part.key);
             if(Number.isFinite(drop)&&drop>0)this.sinkPart(part,drop);
+            if(bedColors.has(part.key))this.dyeBlanket(part,bedColors.get(part.key));
             if(!parts.has(part.key))continue;
             part.hp=parts.get(part.key);
             if(part.hp>0)continue;

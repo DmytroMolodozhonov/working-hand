@@ -6,10 +6,10 @@ export function furnishPlayerHouse(town,home,w,d,level) {
         add('beam',x,y+.2,z,.92,.28,1.85);
         add('wood',x,y+.48,z-.84,.98,.72,.12);
         add('linen',x,y+.41,z,.85,.16,1.68,{solid:false});
-        add('quilt',x,y+.502,z+.24,.88,.06,1.17,{solid:false});
+        const blanket=add('quilt',x,y+.502,z+.24,.88,.06,1.17,{solid:false});
         add('linen',x,y+.53,z-.56,.62,.14,.38,{solid:false});
-        home.beds.push({stand:town.localPoint(home,x+.78,y,z+.42),pose:town.localPoint(home,x,y+.52,z+.68),
-            parts:town.parts.slice(first)});
+        town.registerBed(home,town.localPoint(home,x+.78,y,z+.42),town.localPoint(home,x,y+.52,z+.68),
+            town.parts.slice(first),blanket);
     };
     if(level>=2)bed(-w+.66,0,.2);
     if(level>=4){

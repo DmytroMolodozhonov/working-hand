@@ -7,6 +7,8 @@ import { HouseMagicFx } from '../src/fx/HouseMagicFx.js';
 import { Chest } from '../src/entities/Chest.js';
 import { ITEM_INFO, newUid } from '../src/game/ItemTypes.js';
 import { earthIsDay } from '../src/game/TimeTurn.js';
+import { BED_COLORS, bedColorName } from '../src/game/BedRules.js';
+import { SPELL_COST } from '../src/game/SpellCosts.js';
 import { elementK } from '../src/game/HeroElement.js';
 
 const V3=Vector3, point=new V3(), velocity=new V3(), NAME='CreateHouse', IMPROVE='ImproveHouse', FIRST_SITE=10000;
@@ -74,6 +76,76 @@ export class OpushkaHouse {
             if(why){api.hud(why);return;}
             S.mana-=cost;
         }
+    }
+
+    bedTarget(origin,direction,player){
+        const hit=this.spells._worldHit(origin,origin.clone().addScaledVector(direction,12),0);
+        const direct=hit?.part?.bed?.blanket;
+        if(direct&&!direct.broken)return {town:hit.town,blanket:direct};
+
+        let best=null,bestScore=Infinity,near=null;
+        const offset=new V3();
+        for(const town of this.api.village().active)for(const home of town.homes)for(const bed of home.beds||[]){
+            const blanket=bed.blanket;
+            if(blanket.broken)continue;
+            const center=blanket.mesh.position;
+            const distance=offset.subVectors(center,origin).length();
+            const along=offset.dot(direction);
+            const off=offset.addScaledVector(direction,-Math.max(0,along)).length();
+            const score=off/Math.max(1,distance)+(off<2.4?0:1);
+            const aimed=distance<=15&&along>=-1&&off<3&&score<bestScore;
+            const beside=!near&&player&&bed.stand.distanceToSquared(player)<.8**2;
+            if(!aimed&&!beside)continue;
+            const sight=this.spells._worldHit(origin,center,0);
+            if(sight&&sight.part?.bed!==bed)continue;
+            if(aimed){best={town,blanket};bestScore=score;}
+            if(beside)near={town,blanket};
+        }
+        return best||near;
+    }
+
+    castColor(color){
+        const S=this.spells,{api}=this,net=api.net();
+        if(!color){api.hud('Назовите цвет · «Change a color синий»');return;}
+        if(this.colorPending||this.clock<(this.colorReady||0))return;
+        const main=api.wandHand(),off=main==='L'?'R':'L';
+        const hand=!api.wandHeld()&&api.armsLive()?S.waterGrip(api.armRaised(main)?main:off):null;
+        const {o,d}=hand?{o:hand.p,d:hand.d}:S.aim(false);
+        const target=this.bedTarget(o,d,api.player().pos);
+        if(!target){api.hud('Покажите на кровать в пределах 12 м');return;}
+        if(target.blanket.bedColor===color){api.hud('Кровать уже этого цвета');return;}
+        const cost=S.noHarm?0:SPELL_COST.ChangeColor*elementK(api.element(),'ChangeColor');
+        if(S.mana<cost){api.hud('Не хватает маны');return;}
+        S.mana-=cost;
+        this.colorReady=this.clock+1.2;
+        if(net?.isClient){
+            const id=++S._seq;
+            this.colorPending={id,cost,until:this.clock+8};
+            net.send({t:'ophouse',a:'color-ask',id,o:o.toArray(),d:d.toArray(),color});
+        }else this.dyeBed(target,color,S._myId());
+    }
+
+    dyeBed({town,blanket},color,by,id){
+        if(!town.dyeBlanket(blanket,color))return false;
+        this.colorEffect(blanket,color,by);
+        this.api.net()?.send({t:'ophouse',a:'color',town:town.id,key:blanket.key,color,by,id});
+        return true;
+    }
+
+    colorEffect(blanket,color,by){
+        const S=this.spells,p=blanket.mesh.position;
+        S.flash(p,BED_COLORS[color].hex,1.1,.27);
+        S.sound('cast',p,.34);
+        if(by!==S._myId())return;
+        S._succeeded('ChangeColor');
+        this.api.hud('Кровать стала: '+bedColorName(color));
+    }
+
+    refundColor(){
+        const S=this.spells,pending=this.colorPending;
+        if(!pending)return;
+        S.mana=Math.min(S.maxMana,S.mana+pending.cost);
+        this.colorPending=null;
     }
 
     improveTarget(at,pos,free) {
@@ -208,6 +280,7 @@ export class OpushkaHouse {
 
     update(dt) {
         this.clock+=dt;
+        if(this.colorPending&&(!this.api.net()?.isClient||this.clock>=this.colorPending.until))this.refundColor();
         const S=this.spells,net=this.api.net(),job=this.job;
         if(this.pending&&(!net?.isClient||this.clock>=this.pending.until)){
             S.mana=Math.min(S.maxMana,S.mana+this.pending.cost);
@@ -507,6 +580,17 @@ export class OpushkaHouse {
     receive(m,net){
         const id=m.from,room=this.furniture.get(m.id);
         if(!net.isClient){
+            if(id&&m.a==='color-ask'){
+                const peer=this.api.remotes().get(id),p=peer?.target;
+                if(!p||peer.dead||!Number.isSafeInteger(m.id))return;
+                let target;
+                if(typeof m.color==='string'&&Object.hasOwn(BED_COLORS,m.color)&&validVector(m.o)&&validVector(m.d)){
+                    const o=new V3(...m.o),d=new V3(...m.d);
+                    if(o.distanceToSquared(p)<16&&Math.abs(d.lengthSq()-1)<.15)target=this.bedTarget(o,d.normalize(),new V3(p.x,p.y,p.z));
+                }
+                if(!target||!this.dyeBed(target,m.color,id,m.id))net.sendTo(id,{t:'ophouse',a:'color-deny',id:m.id});
+                return;
+            }
             if(id&&m.a==='deposit'&&!room){
                 net.sendTo(id,{t:'ophouse',a:'deposit-result',uid:m.item?.uid,accepted:false});return;
             }
@@ -558,6 +642,17 @@ export class OpushkaHouse {
         }
         if(id!=='H')return;
         const local=this.spells._myId();
+        if(m.a==='color'){
+            const town=this.api.village().active.find(t=>t.id===m.town);
+            const part=town?.parts.find(p=>p.key===m.key);
+            if(town?.dyeBlanket(part,m.color))this.colorEffect(part,m.color,m.by);
+            if(m.by===local&&this.colorPending?.id===m.id)this.colorPending=null;
+            return;
+        }
+        if(m.a==='color-deny'){
+            if(this.colorPending?.id===m.id){this.refundColor();this.api.hud('Кровать уже перекрашена или не видна');}
+            return;
+        }
         if(m.a==='deny'&&m.id===this.pending?.id){
             this.spells.mana=Math.min(this.spells.maxMana,this.spells.mana+this.pending.cost);
             this.pending=null;
