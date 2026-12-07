@@ -85,6 +85,13 @@ test('building spells accept their complete incantations', () => {
     assert.equal(spellPhrase('Yesterday I said create a floor').ok, false);
 });
 
+test('Create a Castle accepts the whole incantation', () => {
+    const result=spellPhrase('Create a Castle');
+    assert.equal(result.name,'CreateCastle');
+    assert.equal(result.ok,true);
+    assert.equal(spellPhrase('I said create a castle yesterday').ok,false);
+});
+
 test('the full English Ice Castle incantation is accepted', () => {
     const result=spellPhrase('Create an Ice Castle');
     assert.equal(result.name,'IceCastle');

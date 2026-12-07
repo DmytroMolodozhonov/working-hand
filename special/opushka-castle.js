@@ -100,16 +100,18 @@ export function castleGrade(dx, dz, natural) {
 
 export function buildOpushkaCastle(site, plan, id) {
     const {dx,dz,width,depth}=plan;
-    const V3=THREE.Vector3,x=site.origin.x+dx,z=site.origin.z+dz,y=0;
-    const surface=(a,b)=>site.api.foundationGround(x+a,z+b);
-    const home={id,x,y,z,style:'castle',width,depth,ruined:false};
+    const V3=THREE.Vector3,x=site.origin.x+dx,z=site.origin.z+dz,y=0,yaw=plan.yaw||0;
+    const c=Math.cos(yaw),s=Math.sin(yaw);
+    const point=(a,b,h)=>new V3(x+a*c+b*s,h,z+b*c-a*s);
+    const surface=(a,b)=>site.api.foundationGround(x+a*c+b*s,z+b*c-a*s);
+    const home={id,x,y,z,yaw,style:'castle',width,depth,ruined:false};
     const add=(...args)=>site.piece(home,...args);
     const archMat='castleDressed';
     const rough='castleRock';
     const lowRing=[[-24,18],[-29,4],[-27,-14],[-17,-25],[0,-28],[17,-24],[29,-12],[30,7],[25,18],[17,23]];
     const gateX=9,gateZ=23,gateBase=surface(gateX,gateZ+2);
-    home.door=new V3(x+gateX,gateBase,z+gateZ+5);
-    home.outline=[...lowRing,[gateX,gateZ],[-9,25]].map(([dx,dz])=>[x+dx,z+dz]);
+    home.door=point(gateX,gateZ+5,gateBase);
+    home.outline=[...lowRing,[gateX,gateZ],[-9,25]].map(([dx,dz])=>{const p=point(dx,dz,0);return [p.x,p.z];});
 
     function foundation(px,pz,sx,sz,base,turn=0) {
         const radius=Math.hypot(sx,sz)*.36;
@@ -208,8 +210,9 @@ export function buildOpushkaCastle(site, plan, id) {
     curtain([15,25],[18,30],2.35,1.25);
 
     const keepX=-9,keepZ=-13,keepW=16,keepD=12;
-    home.keep={x:x+keepX,z:z+keepZ,w:keepW,d:keepD};
     const base=surface(keepX,keepZ+keepD/2),top=base+15.1;
+    const keepPoint=point(keepX,keepZ,base);
+    home.keep={x:keepPoint.x,y:base,z:keepPoint.z,w:keepW,d:keepD,localX:keepX,localZ:keepZ};
     const gateCross=[[keepX-18,1],[keepX-7,1],[keepX+7,2.4],[24,1]];
     curtain(gateCross[0],gateCross[1],3.8,1.34);
     curtain(gateCross[2],gateCross[3],3.8,1.34);
@@ -266,8 +269,8 @@ export function buildOpushkaCastle(site, plan, id) {
     }
     const stair=turret(keepX-9.34,keepZ+3.9,16.7,2.55,8);
     add('banner',keepX-9.34,base+9.3,keepZ+6.14,1.1,2.95,.027,{solid:false,supports:stair});
-    home.throne=new V3(x+tx,base+.55,z+tz+.95);
-    home.advisor=new V3(x+tx+1.87,base+.24,z+tz+1.3);
-    home.towerTarget=new V3(x+gateX+4.75, surface(gateX+4.75,gateZ),z+gateZ-.67);
+    home.throne=point(tx,tz+.95,base+.55);
+    home.advisor=point(tx+1.87,tz+1.3,base+.24);
+    home.towerTarget=point(gateX+4.75,gateZ-.67,surface(gateX+4.75,gateZ));
     return home;
 }

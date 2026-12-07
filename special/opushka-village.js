@@ -144,7 +144,7 @@ let buildingMaterials;
 const dyedBlankets=new Map(),craftedWood=new Map();
 
 export class OpushkaVillage {
-    constructor(api, origin, {kind='castle',id=0,seed=20311,playerHome=null,playerBed=null,playerDoor=null,iceHall=null}={}) {
+    constructor(api, origin, {kind='castle',id=0,seed=20311,playerHome=null,playerBed=null,playerDoor=null,iceHall=null,playerCastle=null}={}) {
         this.api = api;
         this.origin = origin;
         this.kind=kind;
@@ -201,6 +201,23 @@ export class OpushkaVillage {
                 craftedWood.set(playerDoor.block,finish);
             }
             this.doors[0].part.mesh.material=finish;
+        }else if(playerCastle){
+            const home=buildOpushkaCastle(this,{...CASTLE_PLAN,dx:0,dz:0,yaw:playerCastle.yaw},firstId);
+            this.castle=home;
+            this.homes=[home];
+            home.owner=playerCastle.owner;
+            const {localX,y,localZ}=home.keep;
+            this.makeBed(home,localX+5.25,localZ-3.74,y);
+            this.makeBed(home,localX-5.55,localZ-3.74,y);
+            for(const door of this.doors)door.strongLocked=false;
+            const sleepers=new Set(home.beds.flatMap(bed=>bed.parts));
+            for(const part of this.parts){
+                const furniture=sleepers.has(part)||['plaster','glass','brass','banner','joinery','wood','beam'].includes(part.material);
+                const elevation=Math.max(0,part.bounds.max.y-playerCastle.y);
+                part.castleStage=furniture?19+Math.min(10,Math.floor(elevation*.42)):Math.min(18,Math.max(1,Math.floor(elevation*.77)));
+                part.massHold=true;
+                part.mesh.visible=false;
+            }
         }else if(iceHall){
             const home={...iceHall,id:firstId,width:30,depth:30,style:'icehall',variant:0};
             this.homes=[home];
@@ -218,7 +235,7 @@ export class OpushkaVillage {
             ground: (x,z,y) => this.floor(x,y-.37,z,api.ground(x,z), .07),
             blocked: (x,y,z) => this.collisionBoxes(x,x,z,z).some(b => y > b.minY && y < b.maxY),
         };
-        if(!playerHome&&!playerBed&&!playerDoor&&!iceHall)this.trail();
+        if(!playerHome&&!playerBed&&!playerDoor&&!iceHall&&!playerCastle)this.trail();
         this.makeIndex();
         this.routes=new TownRoutes(this.lanes,(a,b)=>this.routeBlocked(a,b));
         if(!playerDoor)this.batchBuildings();
@@ -639,8 +656,8 @@ export class OpushkaVillage {
         }
     }
 
-    makeBed(home,bx,bz){
-        const add=(...args)=>this.piece(home,...args);
+    makeBed(home,bx,bz,base=0){
+        const add=(mat,x,y,z,...args)=>this.piece(home,mat,x,y+base,z,...args);
         const dy=.23;
         const firstBedPiece=this.parts.length;
         add('beam',bx,dy,bz,.91,.22,1.92);
@@ -652,10 +669,10 @@ export class OpushkaVillage {
         pillow.scale(.34,.095,.24);
         add('linen',bx,.51,bz-.55,.71,.15,.43,{geometry:pillow,solid:false});
         for(const sx of [-1,1])for(const sz of [-1,1])add('beam',bx+sx*.37,.16,bz+sz*.75,.12,.28,.12,{solid:false});
-        home.bed=this.localPoint(home,bx+.78,0,bz+.47);
+        home.bed=this.localPoint(home,bx+.78,base,bz+.47);
         home.bedParts=this.parts.slice(firstBedPiece);
-        home.bedPose=this.localPoint(home,bx,.52,bz+.68);
-        home.beds=[];
+        home.bedPose=this.localPoint(home,bx,base+.52,bz+.68);
+        home.beds||=[];
         this.registerBed(home,home.bed,home.bedPose,home.bedParts,blanket);
     }
 
@@ -771,6 +788,26 @@ export class OpushkaVillage {
         return this.piece(home,material,center.x,center.y,center.z,1,1,1,{geometry:g,roof:true,solid:false});
     }
 
+    castleProgress(progress,actors=[]) {
+        const stage=Math.min(30,Math.floor(progress*30+1e-5));
+        if(stage===this.buildStage&&!this.castleBlocked?.size)return;
+        const blocked=this.castleBlocked||=new Set();
+        const candidates=stage===this.buildStage?blocked:this.parts;
+        this.buildStage=stage;
+        for(const part of candidates){
+            if(part.broken||part.castleStage>stage||!part.massHold)continue;
+            if(part.batch?.combined)part.batch.combined.visible=true;
+            else part.mesh.visible=true;
+            if(part.solid&&actors.some(body=>{
+                const p=body.base||body.pg?.pos||body.c;
+                return p&&p.y+(body.h||.85)>part.bounds.min.y+.06&&p.y+.06<part.bounds.max.y&&
+                    p.x>=part.bounds.min.x-.12&&p.x<=part.bounds.max.x+.12&&p.z>=part.bounds.min.z-.12&&p.z<=part.bounds.max.z+.12;
+            })){blocked.add(part);continue;}
+            delete part.massHold;
+            blocked.delete(part);
+        }
+    }
+
     nearSite(loX,hiX,loZ,hiZ) {
         const {min,max}=this.siteBounds;
         return hiX>=min.x&&loX<=max.x&&hiZ>=min.z&&loZ<=max.z;
@@ -807,7 +844,7 @@ export class OpushkaVillage {
             const {mesh}=part;
             if(mesh.children.length||mesh.material.transparent)continue;
             const {x,z}=mesh.position,g=mesh.geometry;
-            const key=[part.material,mesh.castShadow,Math.floor(x/15),Math.floor(z/15),!!g.index,Object.keys(g.attributes).join(',')].join(':');
+            const key=[part.material,part.castleStage??0,mesh.castShadow,Math.floor(x/15),Math.floor(z/15),!!g.index,Object.keys(g.attributes).join(',')].join(':');
             const batch=batches.get(key)||{parts:[],combined:null};
             batch.parts.push(part);
             batches.set(key,batch);
@@ -840,6 +877,7 @@ export class OpushkaVillage {
         combined.customDepthMaterial=model.customDepthMaterial;
         combined.castShadow=model.castShadow;
         combined.receiveShadow=model.receiveShadow;
+        combined.visible=!live[0].massHold;
         this.api.scene.add(combined);
     }
 
@@ -1927,6 +1965,14 @@ export class OpushkaSettlements {
 
     addIceHall(rec,state) {
         const site={id:rec.id,kind:'iceHall',x:rec.x,z:rec.z,seed:rec.id,iceHall:rec};
+        this.sites.push(site);
+        this.open(site);
+        if(state)site.instance.restore(state);
+        return site.instance;
+    }
+
+    addMagicCastle(rec,state) {
+        const site={id:rec.id,kind:'magicCastle',x:rec.x,z:rec.z,seed:rec.id,playerCastle:rec};
         this.sites.push(site);
         this.open(site);
         if(state)site.instance.restore(state);
