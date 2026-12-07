@@ -75,6 +75,11 @@ test('building spells accept their complete incantations', () => {
         assert.equal(result.name,'CreateDoor',phrase);
         assert.equal(result.ok,true,phrase);
     }
+    for(const phrase of ['Build a Roof','Билд э руф','Построй крышу']){
+        const result=spellPhrase(phrase);
+        assert.equal(result.name,'BuildRoof',phrase);
+        assert.equal(result.ok,true,phrase);
+    }
     assert.equal(spellPhrase('Yesterday I said create a wall').ok, false);
     assert.equal(spellPhrase('Yesterday I said create a bed').ok, false);
     assert.equal(spellPhrase('Yesterday I said create a floor').ok, false);

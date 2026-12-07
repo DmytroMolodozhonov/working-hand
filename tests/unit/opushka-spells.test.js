@@ -5,7 +5,7 @@ import { OpushkaSpells, SPELLS } from '../../special/opushka-spells.js';
 import { OpushkaInventory } from '../../special/opushka-inventory.js';
 import { OpushkaWhirl } from '../../special/opushka-whirl.js';
 import { pressSurface } from '../../special/opushka-drawdown.js';
-import { OpushkaBridge } from '../../special/opushka-bridge.js';
+import { OpushkaBridge, ROOF_SLAB } from '../../special/opushka-bridge.js';
 import { BLOCK } from '../../src/world/Terrain.js';
 import { SHAPE } from '../../src/world/BlockShapes.js';
 import { ICE_BLOCK } from '../../src/world/IceCastle.js';
@@ -62,6 +62,20 @@ test('ice decking keeps its slope and warm or cold lifetime through a snapshot',
     restored.clock = 2501;
     restored.melt();
     assert.deepEqual(restored.snapshot().map(row => row[0]), [2]);
+});
+
+test('reshaping a roof moves its existing panels without duplicating or refreshing them', () => {
+    const client = { isClient: true };
+    const guest = new OpushkaBridge({ api: { scene: new Scene(), net: () => client } });
+    const net = { send: m => guest.receive({ ...m, from: 'H' }, client) };
+    const host = new OpushkaBridge({ api: { scene: new Scene(), net: () => net } });
+    const from = { x: 0, y: 4, z: 0, material: BLOCK.ICE, shape: ROOF_SLAB, hp: 1.1, until: 1230 };
+    const wood = { ...from, x: 1, material: BLOCK.PLANKS, until: undefined };
+    host.placeBuilds([from,wood]);
+    host.moveBuilds([{ from, to: { y: 4.32, sx: 0, sz: .64 } }, { from:wood, to:{ y:4.32,sx:0,sz:-.64 } }]);
+    assert.deepEqual(host.snapshot(), [[0, 4.32, 0, BLOCK.ICE, ROOF_SLAB, 1.1, 1230, 0, .64],
+        [1, 4.32, 0, BLOCK.PLANKS, ROOF_SLAB, 1.1, 0, 0, -.64]]);
+    assert.deepEqual(guest.snapshot(), host.snapshot());
 });
 
 test('Gods shield holds an area hit and lets only the unpaid portion of a divine blow through', () => {

@@ -1,14 +1,15 @@
 import { Vector3 } from 'three';
 import { BLOCK, BASE_COLORS, isWood } from '../src/world/Terrain.js';
 import { SHAPE } from '../src/world/BlockShapes.js';
-import { PANEL_X, PANEL_Z } from './opushka-bridge.js';
+import { PANEL_X, PANEL_Z, ROOF_SLAB } from './opushka-bridge.js';
 import { BUILD_SPELLS } from '../src/game/Builder.js';
 import { inWard, mayPass } from '../src/game/HouseWards.js';
 import { elementK } from '../src/game/HeroElement.js';
 
-const FLOOR='CreateFloor', WALL='CreateWall', CEILING='CreateCeiling';
+const FLOOR='CreateFloor', WALL='CreateWall', CEILING='CreateCeiling', ROOF='BuildRoof';
 const LIFE=24*60, SPAN=6, CEILING_RISE=3.55;
-const actionByName={ [FLOOR]:'ask',[WALL]:'wall-ask',[CEILING]:'ceiling-ask' };
+const actionByName={ [FLOOR]:'ask',[WALL]:'wall-ask',[CEILING]:'ceiling-ask',[ROOF]:'roof-ask' };
+const roofStart=()=>({minX:0,maxX:0,minZ:0,maxZ:0,cells:new Map()});
 const keyOf=(x,z,layer)=>x+':'+z+':'+layer;
 const MATERIALS=new Set([BLOCK.ICE,BLOCK.COBBLE,BLOCK.STONE,BLOCK.BRICK,BLOCK.SAND]);
 const materialOK=m=>Number.isInteger(m)&&(MATERIALS.has(m)||isWood(m));
@@ -74,14 +75,14 @@ export class OpushkaBuilder {
 
     anchor(o,d,material,name=FLOOR,axisX=true,pos=this.api.player().pos) {
         const S=this.spells,hit=S._worldHit(o,o.clone().addScaledVector(d,14),0,true);
-        if(name===CEILING){
+        if(name===CEILING||name===ROOF){
             if(hit?.kind==='ward')return null;
             const target=hit?.p||pos.clone().addScaledVector(new Vector3(d.x,0,d.z).normalize(),3);
             const x=Math.round(target.x),z=Math.round(target.z);
             const floor=this.api.liftFloor(x,z,pos.y+.23);
             const y=Math.round((floor+CEILING_RISE)*1000)/1000;
             if(!Number.isFinite(y)||y-o.y>8||o.y-y>8)return null;
-            return {x,y,z,material,name,shape:SHAPE.SLAB};
+            return {x,y,z,material,name,shape:name===ROOF?ROOF_SLAB:SHAPE.SLAB};
         }
         if(!hit||!['ground','house','bridge','water'].includes(hit.kind)||hit.kind==='water'&&material!==BLOCK.ICE)return null;
         const x=Math.round(hit.p.x),z=Math.round(hit.p.z);
@@ -91,8 +92,47 @@ export class OpushkaBuilder {
         return {x,y,z,material,name,shape:name===WALL?(axisX?PANEL_X:PANEL_Z):SHAPE.SLAB};
     }
 
-    place(anchor,x,z,by,layer=0) {
-        const {api,spells:S}=this,y=anchor.y+layer,{material,shape}=anchor;
+    roofArea(stroke,reach) {
+        if(!stroke.roof)return null;
+        const {minX,maxX,minZ,maxZ}=stroke.roof;
+        return {minX:Math.min(minX,reach.dx),maxX:Math.max(maxX,reach.dx),
+            minZ:Math.min(minZ,reach.dz),maxZ:Math.max(maxZ,reach.dz)};
+    }
+
+    roofPitch(anchor,rect,x,z) {
+        const alongX=rect.maxX-rect.minX>=rect.maxZ-rect.minZ;
+        const [low,high]=alongX?[rect.minZ,rect.maxZ]:[rect.minX,rect.maxX];
+        const u=alongX?z-anchor.z:x-anchor.x,center=(low+high)*.5;
+        const pitch=Math.sign(center-u)*.64;
+        const lift=Math.min(u-low,high-u)*.64;
+        const y=anchor.y+lift-(pitch===0&&high>low?.32:0);
+        return {y,sx:alongX?0:pitch,sz:alongX?pitch:0};
+    }
+
+    addPanel(stroke,cell,area) {
+        const B=this.spells.bridge;
+        if(!B.placeBuild(cell))return false;
+        if(!area)return true;
+        const {roof,origin}=stroke;
+        const rectChanged=area.minX!==roof.minX||area.maxX!==roof.maxX||area.minZ!==roof.minZ||area.maxZ!==roof.maxZ;
+        if(rectChanged){
+            Object.assign(roof,area);
+            const changes=[],actors=this.spells._targets();
+            for(const from of roof.cells.values()){
+                const to=this.roofPitch(origin,area,from.x,from.z);
+                if(to.y===from.y&&to.sx===from.sx&&to.sz===from.sz||actors.some(body=>B.occupied({...from,...to},body)))continue;
+                changes.push({from,to});
+            }
+            for(const {from,to} of B.moveBuilds(changes))Object.assign(from,to);
+        }
+        roof.cells.set(keyOf(cell.x,cell.z,0),cell);
+        return true;
+    }
+
+    place(anchor,x,z,by,layer=0,area=null) {
+        const {api,spells:S}=this,{material,shape}=anchor;
+        const pitch=area?this.roofPitch(anchor,area,x,z):{y:anchor.y+layer};
+        const {y}=pitch;
         const p=new Vector3(x,y+.16,z),bridge=S.bridge,wall=anchor.name===WALL;
         if(Math.abs(x)>617||Math.abs(z)>617||Math.abs(x-anchor.x)>SPAN||Math.abs(z-anchor.z)>SPAN||
             api.wallWorld.blocked(x,p.y,z)||wall&&api.wallWorld.blocked(x,y+.80,z)||
@@ -104,8 +144,8 @@ export class OpushkaBuilder {
         const yGround=api.liftFloor(x,z,y+.15);
         const overWater=api.wallWorld.wet(x,y,z);
         const connected=[[-1,0],[1,0],[0,-1],[0,1]].some(([dx,dz])=>bridge.blocks(x+dx,y+.12,z+dz,0,.08));
-        if(anchor.name!==CEILING&&yGround<y-.34&&!connected&&!(layer===0&&overWater&&material===BLOCK.ICE))return null;
-        const cell={x,y,z,material,shape,hp:material===BLOCK.ICE?1.2:isWood(material)?2:4,
+        if(anchor.name!==CEILING&&anchor.name!==ROOF&&yGround<y-.34&&!connected&&!(layer===0&&overWater&&material===BLOCK.ICE))return null;
+        const cell={x,z,...pitch,material,shape,hp:material===BLOCK.ICE?1.2:isWood(material)?2:4,
             until:material===BLOCK.ICE?bridge.clock+LIFE:undefined};
         if(S._targets().some(body=>bridge.occupied(cell,body)))return null;
         return cell;
@@ -124,20 +164,21 @@ export class OpushkaBuilder {
         const cost=S.noHarm?0:BUILD_SPELLS[name].cost*elementK(api.element(),name);
         if(S.mana<cost){api.hud('Не хватает маны');return;}
         this.stroke={origin,source,cost,id:++S._seq,end:this.clock+14,at:0,low:0,visited:new Set(),first:true,
-            startO:aim.o.clone(),startD:aim.d.clone()};
-        this.add(origin.x,origin.z,0,aim);
+            startO:aim.o.clone(),startD:aim.d.clone(),roof:name===ROOF?roofStart():null};
+        this.add(origin.x,origin.z,0,aim,{dx:0,dz:0,dy:0});
     }
 
-    add(x,z,layer,aim) {
-        const S=this.spells,net=this.api.net(),stroke=this.stroke,point=this.place(stroke.origin,x,z,S._myId(),layer);
+    add(x,z,layer,aim,reach) {
+        const S=this.spells,net=this.api.net(),stroke=this.stroke,area=this.roofArea(stroke,reach);
+        const point=this.place(stroke.origin,x,z,S._myId(),layer,area);
         const key=keyOf(x,z,layer);
         if(!point){stroke.visited.add(key);return;}
         if(net?.isClient){
             const {name,material,shape}=stroke.origin,extended=name!==FLOOR;
-            this.pending={stroke,key,wireKey:extended?key:x+':'+z,point,until:this.clock+6};
+            this.pending={stroke,key,wireKey:extended?key:x+':'+z,point,area,until:this.clock+6};
             net.send({t:'opfloor',a:actionByName[name],id:stroke.id,first:stroke.first,x,z,m:material,
                 ...(extended?{name,layer,axisX:shape===PANEL_X}:{}),o:aim.o.toArray(),d:aim.d.toArray()});
-        }else if(S.bridge.placeBuild(point))this.confirm(stroke,key,point,aim.o);
+        }else if(this.addPanel(stroke,point,area))this.confirm(stroke,key,point,aim.o);
     }
 
     confirm(stroke,key,cell,o) {
@@ -213,7 +254,7 @@ export class OpushkaBuilder {
         const {origin}=stroke,reach=this.reach(origin,aim);
         if(!reach)return;
         const next=this.next(origin,reach,stroke.visited);
-        if(next)this.add(next.x,next.z,next.layer,aim);
+        if(next)this.add(next.x,next.z,next.layer,aim,reach);
     }
 
     receive(m,net) {
@@ -222,7 +263,10 @@ export class OpushkaBuilder {
             const request=this.pending;
             if(m.from!=='H'||m.a!=='result'||!request||m.id!==request.stroke.id||m.key!==request.wireKey)return;
             this.pending=null;
-            if(m.ok)this.confirm(request.stroke,request.key,request.point,api.player().pos.clone().add(new Vector3(0,1.2,0)));
+            if(m.ok){
+                if(request.area)Object.assign(request.stroke.roof,request.area);
+                this.confirm(request.stroke,request.key,request.point,api.player().pos.clone().add(new Vector3(0,1.2,0)));
+            }
             else{
                 request.stroke.visited.add(request.key);
                 if(request.stroke.first)this.stop();
@@ -238,7 +282,7 @@ export class OpushkaBuilder {
         let remote=peer.buildStroke;
         if(m.first&&(!remote||remote.id<m.id)){
             const origin=this.anchor(o,d.normalize(),m.m,name,m.axisX===true,new Vector3(p.x,p.y,p.z));
-            remote=origin?{id:m.id,origin,end:this.clock+14,at:this.clock}:null;
+            remote=origin?{id:m.id,origin,end:this.clock+14,at:this.clock,roof:name===ROOF?roofStart():null}:null;
             peer.buildStroke=remote;
         }
         let ok=false;
@@ -248,8 +292,9 @@ export class OpushkaBuilder {
             const reach=m.first?{dx:0,dz:0,dy:0}:this.reach(origin,{o,d});
             const within=reach&&x>=Math.min(0,reach.dx)&&x<=Math.max(0,reach.dx)&&
                 z>=Math.min(0,reach.dz)&&z<=Math.max(0,reach.dz)&&layer>=0&&layer<=reach.dy;
-            const cell=within&&this.place(origin,m.x,m.z,m.from,layer);
-            ok=!!cell&&S.bridge.placeBuild(cell);
+            const area=within&&this.roofArea(remote,reach);
+            const cell=within&&this.place(origin,m.x,m.z,m.from,layer,area);
+            ok=!!cell&&this.addPanel(remote,cell,area);
             remote.at=this.clock+.08;
         }
         net.sendTo(m.from,{from:'H',t:'opfloor',a:'result',id:m.id,key:extended?keyOf(m.x,m.z,layer):m.x+':'+m.z,ok});

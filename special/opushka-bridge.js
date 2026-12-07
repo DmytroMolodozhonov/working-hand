@@ -8,7 +8,7 @@ import { elementK } from '../src/game/HeroElement.js';
 import { RigidProp } from '../src/game/RigidProp.js';
 
 const name='CreateBridge',half=.5,thin=.12;
-export const PANEL_X=27,PANEL_Z=28;
+export const PANEL_X=27,PANEL_Z=28,ROOF_SLAB=29;
 const panel=shape=>shape===PANEL_X||shape===PANEL_Z;
 const halfX=shape=>shape===PANEL_Z?thin:half;
 const halfZ=shape=>shape===PANEL_X?thin:half;
@@ -25,12 +25,12 @@ const keyOf=(x,y,z)=>x+':'+Math.round(y*1000)+':'+z;
 const vec=value=>Array.isArray(value)&&value.length===3&&value.every(Number.isFinite);
 
 function scaledTop(shape,x,z) {
-    return panel(shape)?1:shape===SHAPE.SLAB?.34:shapeTop(shape,x,z);
+    return panel(shape)?1:shape===ROOF_SLAB?.17:shape===SHAPE.SLAB?.34:shapeTop(shape,x,z);
 }
 
 function makeGeometry(shape) {
     if(panel(shape))return new BoxGeometry(halfX(shape)*2,1,halfZ(shape)*2).translate(0,.50,0);
-    if(!shape||shape===SHAPE.SLAB){
+    if(!shape||shape===SHAPE.SLAB||shape===ROOF_SLAB){
         const h=scaledTop(shape,0,0);
         return new BoxGeometry(.995,h,.995).translate(0,h*.5,0);
     }
@@ -233,6 +233,24 @@ export class OpushkaBridge {
         return placed.length;
     }
 
+    moveBuilds(changes) {
+        const removed=[],placed=[],moved=[];
+        for(const {from,to} of changes){
+            const cell=this.cells.get(keyOf(from.x,from.y,from.z));
+            if(!cell)continue;
+            const next=keyOf(cell.x,to.y,cell.z);
+            if(next!==cell.key&&this.cells.has(next))continue;
+            this.remove(cell);
+            removed.push(cell.key);
+            placed.push({...cell,...to});
+            moved.push({from,to});
+        }
+        const net=this.api.net();
+        for(let i=0;i<removed.length;i+=100)net?.send({t:'opbridge',mode:'cells',gone:removed.slice(i,i+100),melt:true});
+        this.placeBuilds(placed);
+        return moved;
+    }
+
     melt() {
         const gone=[];
         for(const cell of this.ice){
@@ -430,7 +448,7 @@ export class OpushkaBridge {
             if(!Array.isArray(row)||(row.length!==6&&row.length!==7&&row.length!==9)||!row.every(Number.isFinite))continue;
             const [x,y,z,material,shape,hp,life,sx=0,sz=0]=row;
             if(!Number.isSafeInteger(x)||!Number.isSafeInteger(z)||Math.abs(x)>620||Math.abs(z)>620||Math.abs(y)>350||
-                !Number.isInteger(material)||!Number.isInteger(shape)||shape<0||shape>SHAPE.RAMP_NZ&&!panel(shape)||hp<=0||hp>4||life!=null&&(!iceMaterials.has(material)||life<0||life>2880)||Math.abs(sx)>6||Math.abs(sz)>6)continue;
+                !Number.isInteger(material)||!Number.isInteger(shape)||shape<0||shape>SHAPE.RAMP_NZ&&!panel(shape)&&shape!==ROOF_SLAB||hp<=0||hp>4||life!=null&&(life>0&&!iceMaterials.has(material)||life<0||life>2880)||Math.abs(sx)>6||Math.abs(sz)>6)continue;
             const existing=this.cells.get(keyOf(x,y,z));
             if(existing)existing.hp=Math.min(existing.hp,hp);
             else this.add({x,y,z,material,shape,hp,until:life?this.clock+life:undefined,sx,sz});
