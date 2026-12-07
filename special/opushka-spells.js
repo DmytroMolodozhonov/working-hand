@@ -73,6 +73,7 @@ import { OpushkaBuilder } from './opushka-builder.js';
 import { OpushkaIceCastle } from './opushka-ice-castle.js';
 import { OpushkaIceBridge } from './opushka-ice-bridge.js';
 import { OpushkaBridge } from './opushka-bridge.js';
+import { NAVIGARE_COST } from './opushka-navigare.js';
 import { OpushkaBoats } from './opushka-boats.js';
 import { OpushkaBoards } from './opushka-boards.js';
 import { OpushkaMagicCastle } from './opushka-magic-castle.js';
@@ -216,6 +217,7 @@ export const SPELLS = {
     IceBridge: {ru:'Ice Bridge',kind:'context'},
     CreateBridge: {ru:'Create a Bridge',kind:'context'},
     CreateCastle: {ru:'Create a Castle',kind:'context'},
+    Navigare: {ru:'Navigare',kind:'context'},
     CreateBoat: {ru:'Create a Boat',kind:'context'},
     CreateBoard: {ru:'Create a Board',kind:'context'},
     CreateHouse: {ru:'Create a House',kind:'context'},
@@ -475,7 +477,7 @@ export class OpushkaSpells {
         if(spoken==='GroundShield'&&final&&!this.imperius?.busy&&this.massLevitation?.shield())return;
         if (!SPELLS[spoken]) { if (final) this.api.hud(`«${command}» — в этом мире это заклинание пока не работает`); return; }
         // (a «Бомбардо» may still become «… Максима»: the plain one waits for the phrase's end; the others go at once — once a phrase)
-        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima','IceBridge','IceCastle','CreateBridge','CreateFloor','CreateWall','CreateCeiling','BuildRoof','CreateDoor','CreateBoard','CreateBoat','CreateCastle','CreateHouse','CreateBed','ChangeColor','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel'].includes(spoken))return;
+        if(!final&&['Alohomora','Fire','Spiralis','Attack','Drawdown','CreateFlask','CreateCauldron','Earthquake','Breakthrough','AirBubble','WaveAttack','Overgrown','Flight','LightningStrike','CircleAttack','TotalDestruction','SunRay','Helios','ProtectionGods','Die','Reperio','GiveMyPower','Stitching','Nihilis','Inspirius','Rescue','VisibleGodi','Brainrot','BrainrotMaxima','Imperius','Sectura','Alive','AliveMaxima','Levitation','LevitationMaxima','AirVortex','Snowman','GroundVortex','GroundShield','WaterVortex','VortexBubble','IceShards','FireVortex','Hellfire','FireSerpent','Tornado','WaterPart','WaterVortexSuperMaxima','IceBridge','IceCastle','CreateBridge','CreateFloor','CreateWall','CreateCeiling','BuildRoof','CreateDoor','CreateBoard','CreateBoat','Navigare','CreateCastle','CreateHouse','CreateBed','ChangeColor','ImproveHouse','ProtectionHouse','ProtectionHouseGrant','StrengthenHouse','ProtectionInvisible','WardDispel'].includes(spoken))return;
         if (!final && (spoken === 'Bombardo' || spoken === 'Jolt' || spoken === 'Ice' || spoken === 'Protection' || spoken === 'Wind' || spoken === 'LevitateDuel' || spoken === 'WindImpulse' || spoken === 'Draw' || spoken === 'Flourish' || spoken === 'Firefighting' || spoken === 'EarthDust' || spoken === 'Caligo')) return;
         if (this._lastCast && this._lastCast.seg != null && meta?.seg === this._lastCast.seg && this._lastCast.spell === spoken) return; // (the same phrase seen again)
         this._lastCast = { spell: spoken, at: now, seg: meta?.seg, to: meta?.to };
@@ -697,6 +699,13 @@ export class OpushkaSpells {
         }
         if(name==='CreateBed'){this.beds.cast();return;}
         if(name==='ChangeColor'){this.house.castColor(boost);return;}
+        if(name==='Navigare'){
+            if(this.api.knows?.(name)===false){this.api.hud('Изучите Navigare со свитка');return;}
+            const cost=this.noHarm?0:NAVIGARE_COST;
+            if(this.mana<cost){this.api.hud('Для Navigare нужно 15 маны');return;}
+            if(!this.boats.navigate(cost)&&!this.boards.navigate(cost))this.api.hud('Сядьте в лодку или встаньте на доску на воде');
+            return;
+        }
         if(name==='CreateBoat'){
             if(this.api.knows?.(name)===false)this.api.hud('Изучите Create a Boat со свитка');
             else this.boats.cast();
@@ -1301,6 +1310,8 @@ export class OpushkaSpells {
             this.doors?.stop();
             this.doors?.land(true);
             this.boats?.release();
+            this.boats?.stopDrive();
+            this.boards?.stopDrive();
             this.builder?.stop();
             if(this.waterStorm?.sayStop()==='mana')return true;
             this.electrum?.end(this._myId(),true);

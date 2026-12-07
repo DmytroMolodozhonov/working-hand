@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { boatModel, BOAT_DIM, BOAT_SEATS, revealBoat } from '../src/entities/BoatModel.js';
-import { BOAT } from '../src/game/Boats.js';
+import { NAVIGARE_COST, navigationStarted, steering } from './opushka-navigare.js';
+import { BOAT, driveStep } from '../src/game/Boats.js';
 import { applyAimOffset, aimOffset, steadyDir } from '../src/game/AimHold.js';
 import { BLOCK, isWood } from '../src/world/Terrain.js';
 
@@ -136,7 +137,7 @@ export class OpushkaBoats {
         model.scale.setScalar(SCALE);
         this.api.scene.add(model);
         b={id:data.id,model,st:data.st,build:data.build,seats:[...data.seats],owner:data.owner??null,
-            pitch:data.r[0],yaw:data.r[1],roll:data.r[2],vy:0,u:0,motionAt:0};
+            pitch:data.r[0],yaw:data.r[1],roll:data.r[2],vy:0,u:data.u||0,motionAt:0,drive:data.drive??null};
         model.position.fromArray(data.p);
         this.place(b);
         revealBoat(b,b.build);
@@ -147,7 +148,8 @@ export class OpushkaBoats {
 
     data(b) {
         return {id:b.id,p:b.model.position.toArray(),r:[b.pitch,b.yaw,b.roll],
-            build:b.build,st:b.st,seats:[...b.seats],owner:b.owner};
+            build:b.build,st:b.st,seats:[...b.seats],owner:b.owner,u:b.u,
+            drive:b.drive&&{by:b.drive.by,token:b.drive.token,stop:b.drive.stop}};
     }
 
     place(b) {
@@ -158,6 +160,8 @@ export class OpushkaBoats {
     apply(b,data,smooth=false) {
         b.st=data.st;b.build=Math.max(b.build,data.build);
         b.seats=[...data.seats];b.owner=data.owner??null;
+        b.u=Number.isFinite(data.u)?data.u:0;
+        b.drive=data.drive??null;
         if(smooth){
             b.goal??={p:new Vector3(),r:[]};
             b.goal.p.fromArray(data.p);
@@ -204,6 +208,7 @@ export class OpushkaBoats {
         const i=b.seats.indexOf(id);
         if(i<0)return;
         b.seats[i]=null;
+        if(b.drive?.by===id)b.drive.stop=true;
         this.send(b);
     }
 
@@ -248,6 +253,95 @@ export class OpushkaBoats {
         return {jump:true};
     }
 
+    navigate(cost) {
+        const {boat:b}=this.mine||{};
+        if(!b)return false;
+        const {spells:S,api}=this,net=api.net(),me=S._myId();
+        if(this.navPending||b.drive&&!b.drive.stop){
+            api.hud('Лодка уже плывёт под Navigare');
+            return true;
+        }
+        if(b.st!=='float'){
+            api.hud('Лодка должна быть на воде');
+            return true;
+        }
+        const token=++S._seq;
+        S.mana-=cost;
+        if(net?.isClient){
+            this.navPending={id:b.id,token,cost,net};
+            net.send(message('navigate',{id:b.id,token}));
+        }else{
+            this.beginDrive(b,me,token);
+            navigationStarted(S,b.model,'Лодка');
+        }
+        return true;
+    }
+
+    beginDrive(b,by,token) {
+        b.drive={by,token,stop:false,turn:0,seen:this.clock};
+        this.send(b);
+    }
+
+    refundDrive() {
+        if(!this.navPending)return;
+        const S=this.spells;
+        S.mana=Math.min(S.maxMana,S.mana+this.navPending.cost);
+        this.navPending=null;
+    }
+
+    stopDrive() {
+        const me=this.spells._myId(),net=this.api.net();
+        const b=this.mine?.boat;
+        if(!b||b.drive?.by!==me||b.drive.stop)return false;
+        if(net?.isClient)net.send(message('brake',{id:b.id}));
+        else this.brake(b);
+        return true;
+    }
+
+    brake(b) {
+        if(!b.drive||b.drive.stop)return;
+        b.drive.stop=true;
+        this.send(b);
+    }
+
+    steerClient(net) {
+        const b=this.mine?.boat;
+        if(!b||b.drive?.by!==net.localId||b.drive.stop||this.clock<(this.steerAt||0))return;
+        this.steerAt=this.clock+.1;
+        const turn=steering(this.api,b.yaw);
+        net.send(message('steer',{id:b.id,turn}));
+    }
+
+    drive(b,dt,w) {
+        const D=b.drive;
+        if(!D)return;
+        if(!b.seats.includes(D.by)||w.depth<=DEPTH)D.stop=true;
+        const own=D.by===this.spells._myId();
+        const turn=own?steering(this.api,b.yaw):this.clock-D.seen<.65?D.turn:0;
+        driveStep(b,D.stop?0:turn,dt,!D.stop);
+        const p=b.model.position,dx=-Math.sin(b.yaw),dz=-Math.cos(b.yaw);
+        const nx=p.x+dx*b.u*dt*SCALE,nz=p.z+dz*b.u*dt*SCALE;
+        if(b.u>.03){
+            const edge=this.api.boardLimit(),bow=new Vector3(nx+dx*HALF_L,w.surface+.49,nz+dz*HALF_L);
+            const from=new Vector3(p.x,w.surface+.49,p.z);
+            if(Math.abs(bow.x)>edge||Math.abs(bow.z)>edge||this.water(bow.x,bow.z).depth<=DEPTH||
+                this.spells._worldHit(from,bow,.19)){
+                b.u=Math.max(0,b.u-dt*5);
+            }else{
+                p.x=nx;p.z=nz;
+            }
+        }
+        if(D.stop&&b.u<=.01){b.drive=null;this.send(b);}
+    }
+
+    wake(b) {
+        const p=b.model.position;
+        if(b.u<=1.8||this.clock<(b.wakeAt||0)||p.distanceToSquared(this.api.player().pos)>75**2)return;
+        b.wakeAt=this.clock+.26;
+        this.spells.waterBurst(new Vector3(p.x+Math.sin(b.yaw)*HALF_L,this.api.waterLevelAt(p.x,p.z),
+            p.z+Math.cos(b.yaw)*HALF_L),.35,.22);
+    }
+
     aimBoat(o,d,who) {
         const far=o.clone().addScaledVector(d,15);
         const obstacle=this.spells._worldHit(o,far,.04);
@@ -279,7 +373,7 @@ export class OpushkaBoats {
     }
 
     beginLift(b,by) {
-        b.owner=by;b.st='lift';b.vy=0;b.motionAt=this.clock;
+        b.owner=by;b.st='lift';b.vy=0;b.u=0;b.drive=null;b.motionAt=this.clock;
         this.send(b);
     }
 
@@ -332,6 +426,7 @@ export class OpushkaBoats {
     surface(b,dt) {
         const p=b.model.position,s=this.water(p.x,p.z,this.sample),gy=this.api.liftFloor(p.x,p.z,p.y+.44);
         const wet=s.depth>DEPTH&&s.surface>gy+.1;
+        if(b.drive)this.drive(b,dt,s);
         const desired=wet?s.surface+s.h-BOAT.DRAFT*SCALE:gy;
         if(p.y>desired+.19&&b.st!=='float'){
             b.vy-=12*dt;
@@ -353,16 +448,18 @@ export class OpushkaBoats {
 
     disconnect() {
         this.deny();
+        this.refundDrive();
         this.pendingLift=null;
         this.lift=null;
         for(const b of this.list.values()){
             b.seats.fill(null);
             if(b.owner)this.drop(b);
+            b.drive=null;b.u=0;
         }
     }
 
     snapshot() {
-        return [...this.list.values()].map(b=>({...this.data(b),st:b.st==='lift'?'ground':b.st,owner:null,seats:[null,null]}));
+        return [...this.list.values()].map(b=>({...this.data(b),st:b.st==='lift'?'ground':b.st,owner:null,seats:[null,null],u:0,drive:null}));
     }
 
     restore(series) {
@@ -395,6 +492,13 @@ export class OpushkaBoats {
             if(!b)return;
             if(m.act==='in'&&this.findSeat(p,b.id))this.seat(b,from);
             else if(m.act==='out')this.unseat(b,from);
+            else if(m.act==='navigate'){
+                if(Number.isSafeInteger(m.token)&&m.token>0&&b.st==='float'&&b.seats.includes(from)&&(!b.drive||b.drive.stop))
+                    this.beginDrive(b,from,m.token);
+                else net.sendTo(from,message('nav-denied',{from:'H',id:b.id,token:m.token}));
+            }else if(m.act==='steer'&&b.drive?.by===from&&!b.drive.stop&&Number.isFinite(m.turn)){
+                b.drive.turn=clamp(m.turn,-1.6,1.6);b.drive.seen=this.clock;
+            }else if(m.act==='brake'&&b.drive?.by===from)this.brake(b);
             else if(m.act==='lift'&&shape(m.o)&&shape(m.d)){
                 const o=new Vector3(...m.o),d=new Vector3(...m.d);
                 if(o.distanceToSquared(p)<=10&&Math.abs(d.lengthSq()-1)<.08&&this.aimBoat(o,d.normalize(),from)===b){
@@ -412,6 +516,10 @@ export class OpushkaBoats {
             return;
         }
         if(!net.isClient||m.from!=='H')return;
+        if(m.act==='nav-denied'){
+            if(this.navPending?.id===m.id&&this.navPending.token===m.token)this.refundDrive();
+            return;
+        }
         if(m.act==='denied'){
             if(this.pending?.token===m.token)this.deny();
             return;
@@ -426,6 +534,10 @@ export class OpushkaBoats {
         if(m.act==='state'||m.act==='pose'){
             if(m.act==='pose'&&b.owner===net.localId)return;
             this.apply(b,m.data,m.act==='pose');
+            if(this.navPending?.id===b.id&&b.drive?.by===net.localId&&b.drive.token===this.navPending.token){
+                this.navPending=null;
+                navigationStarted(S,b.model,'Лодка');
+            }
             if(this.pendingLift?.id===b.id&&b.owner===net.localId){
                 const {o,d,cost}=this.pendingLift;
                 this.pendingLift=null;
@@ -438,6 +550,8 @@ export class OpushkaBoats {
         this.clock+=dt;
         const {api,spells:S}=this,net=api.net();
         if(this.pending&&(net!==this.pending.net||!net.hostConn?.open))this.deny();
+        if(this.navPending&&(net!==this.navPending.net||!net.hostConn?.open))this.refundDrive();
+        if(net?.isClient)this.steerClient(net);
         if(this.pendingLift&&this.clock>=this.pendingLift.until)this.pendingLift=null;
         this.liftStep(dt);
         if(!this.list.size)return;
@@ -465,6 +579,7 @@ export class OpushkaBoats {
                     b.model.position.lerp(b.goal.p,1-Math.exp(-dt*14));
                     b.pitch=b.goal.r[0];b.yaw=b.goal.r[1];b.roll=b.goal.r[2];
                     this.place(b);
+                    if(b.st==='float')this.wake(b);
                 }
                 continue;
             }
@@ -477,6 +592,7 @@ export class OpushkaBoats {
             const previous=b.st;
             this.surface(b,dt);
             this.place(b);
+            if(b.st==='float')this.wake(b);
             if(b.st!==previous)this.send(b);
             else if(send&&(b.st==='float'||b.vy))this.send(b,true);
         }

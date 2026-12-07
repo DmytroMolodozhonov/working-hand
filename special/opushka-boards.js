@@ -3,6 +3,8 @@ import { boardModel } from '../src/entities/BoardModel.js';
 import { nearestRail, solveOneHand, solveTwoHands } from '../src/game/BoardHold.js';
 import { BoardBody, SURF, riderInput } from '../src/game/BoardPhysics.js';
 import { addTransient } from '../src/game/SurfWater.js';
+import { driveStep } from '../src/game/Boats.js';
+import { navigationStarted, steering } from './opushka-navigare.js';
 import { BUILD_SPELLS } from '../src/game/Builder.js';
 import { TREE_KINDS, BLOCK, isWood } from '../src/world/Terrain.js';
 
@@ -221,6 +223,7 @@ export class OpushkaBoards {
                 const data={...m,wood:board.wood,owner:from,state:board.state};
                 if(this.valid(data)&&new Vector3(...m.p).distanceToSquared(p)<=25)this.moveRemote(board,data);
                 this.state(board,null,'fall');
+                board.coast=Number.isFinite(m.coast)?clamp(m.coast,0,12):0;
             }
             return;
         }
@@ -292,11 +295,13 @@ export class OpushkaBoards {
     }
 
     release() {
-        const board=this.boards.get(this.control?.id);
+        const board=this.boards.get(this.control?.id),driven=this.control?.drive;
         this.control=null;
         if(!board)return;
-        if(this.api.net()?.isClient)this.api.net().send(packet('release',this.data(board)));
+        const coast=driven?Math.max(0,board.body?.u||0):0;
+        if(this.api.net()?.isClient)this.api.net().send(packet('release',{...this.data(board),coast}));
         this.state(board,null,'fall');
+        board.coast=coast;
     }
 
     freeHand(hand) {
@@ -420,6 +425,34 @@ export class OpushkaBoards {
         return false;
     }
 
+    navigate(cost) {
+        const b=this.boards.get(this.control?.id),S=this.spells;
+        if(b?.state!=='ride'||!b.body||b.body.fallen)return false;
+        if(this.control.drive&&!this.control.drive.stop){
+            this.api.hud('Доска уже плывёт под Navigare');
+            return true;
+        }
+        this.control.drive={stop:false};
+        S.mana-=cost;
+        navigationStarted(S,b.model,'Доска');
+        return true;
+    }
+
+    stopDrive() {
+        if(!this.control?.drive||this.control.drive.stop)return false;
+        this.control.drive.stop=true;
+        return true;
+    }
+
+    drive(control,body,dt) {
+        const D=control.drive;
+        if(!D)return;
+        const u=body.u;
+        driveStep(body,D.stop?0:steering(this.api,body.yaw),dt,!D.stop);
+        if(!D.stop)body.u=Math.max(u,body.u);
+        else if(body.u<=.05)control.drive=null;
+    }
+
     playerStep(dt,input) {
         const P=this.api.player(),S=this.spells,pose=this.api.pose(),board=this.boards.get(this.control?.id);
         if(S.me.dead||this.api.rig()?.limp||P.locked||P.flying||S.waterVortex?.bubbles.trap(S._myId())){
@@ -451,6 +484,7 @@ export class OpushkaBoards {
         const steer=pose&&age>.8?riderInput(pose.torso,control.neutral):{lean:pose?0:input.side*.54,trim:0};
         const arms=this.api.rig()?.arms?.dirs;
         const armsOut=arms?.L?.ok&&arms?.R?.ok&&arms.L.u.x*arms.R.u.x<-.4&&arms.L.f.x*arms.R.f.x<-.4;
+        this.drive(control,body,dt);
         const events=body.step(dt,this.swells,{mode:control.foot?'one':'stand',strokes,strokeSide:paddle,
             ...steer,crouch:P.crouch,armsOut,t:this.api.boardTime()});
         board.foot=control.foot;
@@ -467,7 +501,9 @@ export class OpushkaBoards {
         const old=P.pos.clone();
         P.pos.set(body.x,body.y+SURF.T*.5,body.z);
         if(this.spells._worldHit(old.clone().addScaledVector(up,.65),P.pos.clone().addScaledVector(up,.65),.12)){
-            P.pos.copy(old);this.release();return null;
+            P.pos.copy(old);
+            body.x=old.x;body.z=old.z;body.u=0;this.place(board,body);
+            this.release();return null;
         }
         P.vel.set(-Math.sin(body.yaw)*body.u,0,-Math.cos(body.yaw)*body.u);
         P.swimming=false;P.grounded=true;P.vy=0;P.jumpPrep=0;P.fallTop=null;P.fallEntry=null;
@@ -511,9 +547,13 @@ export class OpushkaBoards {
             }
         }else if(board.state==='float'){
             const body=board.body||this.body(board);
+            if(board.coast>0){
+                body.u=board.coast;
+                driveStep(body,0,dt,false);board.coast=body.u;
+            }
             body.step(dt,this.swells,{mode:'free',t});
             this.place(board,body);
-            if(body.grounded)this.state(board,null,'rest');
+            if(body.grounded){board.coast=0;this.state(board,null,'rest');}
         }else if(board.state==='rest'){
             const w=this.water(p.x,p.z,t);
             if(w.depth>SURF.GROUND_DEPTH&&p.y<=w.surface+.2)this.state(board,null,'float');
